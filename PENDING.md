@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 27 Nov 2026 (09:23 IST).
+Last checked: 29 Nov 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -96,6 +96,7 @@ Running list in `TENDER_STUDY.md`: findings from reading tenders across industri
 - **Intelligent master page — built 2 Nov:** Vault → Tender-ready checklist (`/app/vault/masters`): from your services and the kinds of buyers you sell to, every detail, document, licence and registration your tenders need, asked one at a time, with uploads (read automatically). Try it and tell me what to add.
 
 ## Done (recent)
+- 29 Nov (morning): the database recovered on its own at 17:30 IST on 28 Nov (no timeouts since; still on the smallest compute — upgrade still parked). 42 leads; 90 tender winners (8 state); 0 of 563 jobs failed in 12 h; AI spend logging works (9 calls in 3 days). No tenders pre-checked in 24 h — the prefetch batches could not run while throttled; the 10:07 IST batch queues again. Re-score queue back on; study harvests stay paused until the compute is bigger.
 - 27 Nov (morning): database throttled since 04:30 IST — today's figures could not be read; site up (login 200 in 1.6 s).
 - 26 Nov (morning): 240 tenders pre-checked; 41 leads; 85 tender winners (8 from state portals); 5 of 2,629 jobs failed. Fixed: AI spend is logged again (worker routes log through `ai_usage_log` with their key). Next.js upgraded 16.4.2 → 16.4.6 (a known security issue; local builds refused to run).
 - 25 Nov (morning): database checks work again. 202 tenders pre-checked in 24 h (1,842 in 7 days); 45 leads; 76 tender winners — the first 8 from state (GePNIC) portals (you typed the winners captchas — thank you); 0 of 2,629 scheduled jobs failed in 24 h. AI tender check: mostly Gemini Flash-Lite (free), one Claude Haiku 5.5 call on 23 Nov. Found: `ai_usage` has logged nothing since 2 Nov although AI calls run — the log write from worker routes is being refused; Claude is fixing it so spend per call is visible again.
