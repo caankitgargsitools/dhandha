@@ -108,20 +108,28 @@ async function openTender(page, site, job, say = (step) => update(job, { step })
   await page.goto(site.base + "?page=FrontEndTendersByOrganisation&service=page", { waitUntil: "domcontentloaded", timeout: 60000 });
   const orgs = await page.$$eval("table.list_table tr, table#table tr", (trs) => trs
     .map((tr) => ({ name: tr.cells[1]?.innerText.trim(), href: tr.querySelector("td a")?.getAttribute("href") })).filter((r) => r.href && r.name));
+  // An empty organisation list is the portal refusing us (session expired, captcha or error page), not a withdrawn
+  // tender (29 Nov: 21 live tenders, seen by the crawler a day earlier, were all failed as "no longer listed").
+  // Throwing marks the session broken, so the next job opens a fresh one.
+  const seen = async () => (await page.evaluate(() => (document.title + " | " + (document.body?.innerText || "")).replace(/\s+/g, " ").slice(0, 120)).catch(() => ""));
+  if (!orgs.length) throw new Error(`The portal did not show its list of organisations (its session may have expired). Page: ${await seen()}`);
   const want = norm(job.authority);
   const ordered = [...orgs.filter((o) => norm(o.name) === want), ...orgs.filter((o) => norm(o.name) !== want && (norm(o.name).includes(want) || want.includes(norm(o.name))))];
+  let rowsSeen = 0;
   for (const o of ordered.length ? ordered : orgs) {
     await say(`Looking in ${o.name}`);
     await page.goto(new URL(o.href, site.base + "/").toString(), { waitUntil: "domcontentloaded", timeout: 60000 });
     // the row whose tender ID (last bracket of the title cell) is exactly this tender's, not one that merely contains it
     const rows = await page.$$eval("table.list_table tr, table#table tr", (trs) => trs
       .map((tr) => ({ title: tr.cells[4]?.innerText || "", href: tr.querySelector("td a")?.getAttribute("href") || null })));
+    rowsSeen += rows.filter((r) => r.href).length;
     const href = rows.find((r) => r.href && parseTitleCell(r.title).tenderId === job.tender_ref)?.href;
     if (href) {
       await page.goto(new URL(href, site.base + "/").toString(), { waitUntil: "domcontentloaded", timeout: 60000 });
       return true;
     }
   }
+  if (!rowsSeen) throw new Error(`The portal showed no tenders for this organisation (its session may have expired). Page: ${await seen()}`);
   return false;
 }
 
