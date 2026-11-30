@@ -112,7 +112,12 @@ async function openTender(page, site, job, say = (step) => update(job, { step })
   // tender (29 Nov: 21 live tenders, seen by the crawler a day earlier, were all failed as "no longer listed").
   // Throwing marks the session broken, so the next job opens a fresh one.
   const seen = async () => (await page.evaluate(() => (document.title + " | " + (document.body?.innerText || "")).replace(/\s+/g, " ").slice(0, 120)).catch(() => ""));
-  if (!orgs.length) throw new Error(`The portal did not show its list of organisations (its session may have expired). Page: ${await seen()}`);
+  if (!orgs.length) {
+    const page0 = await seen();
+    // 29 Nov: NIC portals showed "Portal Under Maintenance" all day — say so; the next prefetch batch tries again
+    if (/maintenance|temporarily unavailable/i.test(page0)) throw new Error(`The portal is under maintenance; Dhandha will fetch it again in the next batch. Page: ${page0}`);
+    throw new Error(`The portal did not show its list of organisations (its session may have expired). Page: ${page0}`);
+  }
   const want = norm(job.authority);
   const ordered = [...orgs.filter((o) => norm(o.name) === want), ...orgs.filter((o) => norm(o.name) !== want && (norm(o.name).includes(want) || want.includes(norm(o.name))))];
   let rowsSeen = 0;
