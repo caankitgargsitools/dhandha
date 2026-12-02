@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 1 Dec 2026 (09:23 IST).
+Last checked: 2 Dec 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -96,6 +96,7 @@ Running list in `TENDER_STUDY.md`: findings from reading tenders across industri
 - **Intelligent master page — built 2 Nov:** Vault → Tender-ready checklist (`/app/vault/masters`): from your services and the kinds of buyers you sell to, every detail, document, licence and registration your tenders need, asked one at a time, with uploads (read automatically). Try it and tell me what to add.
 
 ## Done (recent)
+- 2 Dec (morning): NIC portals still under maintenance (day 4) — no state-portal tenders or pre-checks. GeM 17,584 read, Bihar 7,168, NTPC, SAIL, World Bank flowing; 40 leads; 111 tender winners; 0 of 2,559 jobs failed.
 - 1 Dec (morning): all NIC (GePNIC) tender portals — CPPP, Delhi, Haryana, Tamil Nadu, West Bengal, Odisha, Punjab… — show "Portal Under Maintenance / service temporarily unavailable" since 29 Nov, also to our Mumbai server (probes 86, 87), with no end date. So no state-portal tenders, pre-checks or winners until NIC is back; GeM (17,242 read, 2,177 new), Bihar, NTPC, SAIL and the World Bank keep coming. 40 leads; 101 tender winners; 0 of 2,559 jobs failed; database healthy.
 - 30 Nov (morning): the 29 Nov fetch failures were the NIC state portals' own maintenance ("Portal Under Maintenance" on Tamil Nadu, West Bengal and others) — not withdrawn tenders and not our fault; the fetcher now says "portal under maintenance" and the next batch retries. 38 leads; 90 tender winners; 0 of 2,559 jobs failed; database healthy.
 - 29 Nov (10:40 IST): the 10:07 batch ran 23 fetches; 21 failed as "no longer listed" although the tenders were live (seen by the crawler 1–2 days earlier, closing in December). Cause: when a portal's session has gone stale its organisation list comes back empty, which the fetcher read as "withdrawn". Fixed: an empty list now fails as "session expired" and the next job opens a fresh session (needs today's captcha session to be typed).
