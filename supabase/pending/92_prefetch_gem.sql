@@ -1,0 +1,6 @@
+-- 92 (3 Dec): GeM bids are pre-checked too. private.queue_prefetch used to skip GeM (`or t.portal ilike '%gem%'`);
+-- the GeM fetch (crawler/src/docs.js runGemJob) needs no captcha and the free reader understands GeM bids
+-- (lib/gemFields.js), so while the NIC portals were under maintenance (29 Nov →) nothing at all was pre-checked.
+-- The 40-a-day limit per company still applies. Edited in place with pg_get_functiondef + replace:
+--   ... or t.state ilike 'Abroad:%' or t.portal ilike '%gem%' then return; end if;
+--   →  ... or t.state ilike 'Abroad:%' then return; end if; -- GeM included from 3 Dec
