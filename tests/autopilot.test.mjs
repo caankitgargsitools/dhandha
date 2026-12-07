@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costPerLead, budgetPlan, pickBest, winnerRow, mapsQueries } from "../lib/autopilot.js";
+import { costPerLead, budgetPlan, pickBest, winnerRow, mapsQueries, freshQueries, LOCALITIES } from "../lib/autopilot.js";
 
 test("cost per lead: finding + each sequence message + an optional 2-minute AI call", () => {
   assert.equal(costPerLead({ find: 2 }), 2);
@@ -33,4 +33,18 @@ test("tender winner rows carry the award and why they are a lead", () => {
 
 test("maps searches: every 'what' in every area", () => {
   assert.deepEqual(mapsQueries([{ what: "restaurant", areas: "Sector 18, Noida; Gurugram" }, { what: "", areas: "x" }]), ["restaurant in Sector 18, Noida", "restaurant in Gurugram"]);
+});
+
+test("freshQueries: single words and city districts, a new slice each day", () => {
+  const q = [{ what: "manufacturers, traders and wholesalers", areas: "Noida; Kanpur" }];
+  const all = freshQueries(q, 0, 1000);
+  assert.ok(all.includes("manufacturers, traders and wholesalers in Noida"));
+  assert.ok(all.includes("traders in Sector 63, Noida"));
+  assert.ok(all.includes("wholesalers in Kanpur"));
+  assert.equal(all.length, 4 * (1 + LOCALITIES.noida.length) + 4);
+  const d0 = freshQueries(q, 0, 20), d1 = freshQueries(q, 1, 20);
+  assert.equal(d0.length, 20);
+  assert.notDeepEqual(d0, d1);
+  assert.deepEqual(freshQueries([{ what: "", areas: "x" }], 0), []);
+  assert.deepEqual(freshQueries([{ what: "dentist", areas: "Kanpur" }], 5), ["dentist in Kanpur"]);
 });
