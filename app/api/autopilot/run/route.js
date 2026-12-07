@@ -1,6 +1,6 @@
 import { anonClient } from "@/lib/supabase/anon";
 import { placesSearch, mapPlace } from "@/lib/connectors";
-import { pickBest, winnerRow, mcaRow, mapsQueries } from "@/lib/autopilot";
+import { pickBest, winnerRow, mcaRow, freshQueries } from "@/lib/autopilot";
 
 export const maxDuration = 300;
 
@@ -28,10 +28,8 @@ export async function POST(request) {
       if (c.sources.includes("google_maps")) {
         // Google Maps takes whatever the other sources could not use, so the whole day's budget goes to leads
         const want = Math.max(c.each, Number(c.total || 0) - added);
-        // rotate which search goes first each day, and look past businesses already in this company's leads
-        const all = mapsQueries(c.queries);
-        const day = Math.floor(Date.now() / 864e5);
-        const searches = all.map((_, i) => all[(i + day) % all.length]);
+        // a different slice of searches each day (single words, city districts), looking past businesses already in leads
+        const searches = freshQueries(c.queries, Math.floor(Date.now() / 864e5));
         const { data: seen } = await supabase.rpc("autopilot_seen", { p_key: key, p_company: c.company_id });
         const phones = new Set(seen?.phones || []), names = new Set(seen?.names || []);
         const known = (r) => phones.has(String(r.phone || "").replace(/\D/g, "").slice(-10)) || names.has(String(r.name || "").toLowerCase().replace(/[^a-z0-9]/g, ""));
