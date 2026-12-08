@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 7 Dec 2026 (09:23 IST).
+Last checked: 8 Dec 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -96,6 +96,7 @@ Running list in `TENDER_STUDY.md`: findings from reading tenders across industri
 - **Intelligent master page — built 2 Nov:** Vault → Tender-ready checklist (`/app/vault/masters`): from your services and the kinds of buyers you sell to, every detail, document, licence and registration your tenders need, asked one at a time, with uploads (read automatically). Try it and tell me what to add.
 
 ## Done (recent)
+- 8 Dec (morning): **NIC portals are back.** Probe 92 shows the CPPP home page again, after 9 days of maintenance. The crawler picks up GePNIC tenders on its next run. **You:** start today's captcha session (Admin → Captcha session) so pre-checks and tender winners resume. The autopilot fix worked: 48 Google Maps leads today (only 2 duplicates), up from 14. GeM: 1,942 new; 5 new GeM matches will be fetched in the 10:07 batch. Your test AI call (7 Dec) connected: the opening line played and then the call ended (only one turn), so tell me how it sounded. 164 tender winners; 0 of 2,559 scheduled jobs failed.
 - 7 Dec (morning): NIC portals still down, day 9 (some are now plain time-outs or an empty organisation list, so they may be coming back). Sunday was quiet: GeM 11 new, Bihar 6. **Fixed:** the lead autopilot had used up its three Google Maps searches. Today's 18 searches gave only 26 businesses, and 12 of them were already leads, so only 14 new leads came in. From tomorrow each search is also split into single words (manufacturers / traders / wholesalers…) and city districts (Okhla, Sector 63 Noida, Udyog Vihar, IMT Manesar, Sahibabad…), with a different slice each day. 149 tender winners; 0 of 2,559 scheduled jobs failed.
 - 6 Dec (morning): NIC portals still down, day 8. Today the CPPP page did not open at all (probe 90 timed out), and Tamil Nadu, West Bengal and Maharashtra fetches also timed out, where before they showed a maintenance page. This could mean NIC is restarting; I will check again tomorrow. 5 Dec: an extra Google Maps run for the wealth-management profile (owner's request), and a list of 50 owner-mobile leads from Dhandha's own data was sent. 90 leads; 149 tender winners; 0 of 2,559 scheduled jobs failed.
 - 5 Dec (morning): NIC portals still down, day 7 (probe 89: same "emergency… under maintenance" notice). GeM pre-checks are up to date: 82 of the 85 open GeM matches are pre-checked, and the other 3 are new and queued. 1,456 new GeM tenders; 39 leads; 136 tender winners; 0 of 2,559 scheduled jobs failed. The 29 failed fetches are all NIC maintenance (28) plus one page time-out.
