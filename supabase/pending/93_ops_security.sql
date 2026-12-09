@@ -132,7 +132,7 @@ create or replace function public.city_rx(p_city text) returns text language sql
         union select x from (values ('gurugram','gurgaon'), ('gurgaon','gurugram'), ('bengaluru','bangalore'), ('bangalore','bengaluru'),
                                      ('mumbai','bombay'), ('kolkata','calcutta'), ('chennai','madras'), ('puducherry','pondicherry'),
                                      ('vadodara','baroda'), ('prayagraj','allahabad'), ('thiruvananthapuram','trivandrum'),
-                                     ('mysuru','mysore'), ('kochi','cochin'), ('noida','gautam buddha nagar')) a(k, x)
+                                     ('mysuru','mysore'), ('kochi','cochin'), ('noida','gautam buddha nagar'), ('noida','gautam buddh nagar')) a(k, x)
               where k = lower(trim(p_city))) s(v)
   where coalesce(trim(p_city), '') <> '';
 $$;
