@@ -55,7 +55,7 @@ export default function WaBot({ initial, isAdmin }) {
 
       <form onSubmit={save} className="stack-sm">
         <label className="small">Your WhatsApp mobile number
-          <input type="tel" inputMode="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} style={{ maxWidth: 240 }} />
+          <input type="tel" inputMode="tel" placeholder={initial.profilePhone || "98765 43210"} value={phone} onChange={(e) => setPhone(e.target.value)} style={{ maxWidth: 240 }} />
         </label>
         <span className="tiny faint">Messages from this number are read as your commands, not as a new lead.</span>
         <label className="row small" style={{ gap: 8 }}>

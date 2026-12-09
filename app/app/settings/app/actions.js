@@ -41,7 +41,7 @@ export async function dropDevice({ endpoint }) {
   return { ok: true };
 }
 
-// Dhandha on WhatsApp: my mobile number (profiles.phone) and the morning summary choice
+// Dhandha on WhatsApp: my mobile number (wa_bot_members.phone; also copied to profiles.phone) and the morning summary choice
 export async function saveWaBotMe({ phone, morning }) {
   const { supabase, tenant } = await getContext();
   const typed = String(phone || "").trim();

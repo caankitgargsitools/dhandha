@@ -1,6 +1,6 @@
 -- 95. Dhandha on WhatsApp for the firm's own team (PENDING 29, 9 Dec 2026). Additive.
 -- When the bot is on for a workspace and a WhatsApp message on its own Cloud API number comes from a team member's
--- phone (profiles.phone), it is a command, not a lead: it is queued in wa_bot_requests, the outreach worker
+-- phone (wa_bot_members.phone, saved on Settings → Phone app and checked there), it is a command, not a lead: it is queued in wa_bot_requests, the outreach worker
 -- (/api/outreach/run → lib/waBot.js) reads the command, asks wa_bot_fetch for the rows and queues the answer as a
 -- free-text WhatsApp message in the member's own thread (the 24-hour window is open: they just wrote).
 -- Morning matches (09:10 IST) go only to members who opted in AND wrote in the last 24 hours (WhatsApp rule).
@@ -12,9 +12,12 @@ create table if not exists public.wa_bot_members (
   tenant_id uuid not null references public.tenants(id),
   user_id uuid not null,
   morning boolean not null default false,
+  phone text,   -- 10 digits; only a number saved through wa_bot_me_save (checked, one member per number) is matched
   updated_at timestamptz not null default now(),
   primary key (tenant_id, user_id)
 );
+alter table public.wa_bot_members add column if not exists phone text;
+create unique index if not exists wa_bot_members_phone on public.wa_bot_members (tenant_id, phone) where phone is not null;
 alter table public.wa_bot_members enable row level security;
 drop policy if exists wa_bot_members_read on public.wa_bot_members;
 create policy wa_bot_members_read on public.wa_bot_members for select to authenticated
@@ -41,14 +44,16 @@ drop policy if exists wa_bot_requests_read on public.wa_bot_requests;
 create policy wa_bot_requests_read on public.wa_bot_requests for select to authenticated
   using (public.is_tenant_member(tenant_id) and (user_id = auth.uid() or public.is_tenant_admin(tenant_id)));
 
--- the team member behind a phone in this workspace (10 digits), if any
+-- the team member behind a phone in this workspace (10 digits), if any. Matched on the number saved for the bot
+-- (wa_bot_members.phone), not on profiles.phone: anyone can change their own profile row directly, which would
+-- let a member claim a client's number and swallow the client's messages.
 create or replace function private.wa_team_member(p_tenant uuid, p_phone text)
 returns uuid language sql stable security definer set search_path to '' as $$
-  select m.user_id from public.tenant_members m join public.profiles p on p.id = m.user_id
-  where m.tenant_id = p_tenant and m.role <> 'disabled' and length(p_phone) = 10
-    and right(regexp_replace(coalesce(p.phone, ''), '\D', '', 'g'), 10) = p_phone
-  order by m.created_at limit 1
+  select b.user_id from public.wa_bot_members b join public.tenant_members m on m.tenant_id = b.tenant_id and m.user_id = b.user_id
+  where b.tenant_id = p_tenant and m.role <> 'disabled' and length(p_phone) = 10 and b.phone = p_phone
+  limit 1
 $$;
+revoke all on function private.wa_team_member(uuid, text) from public;
 
 -- the webhook (57) with one addition: team members' messages go to the bot when it is on
 create or replace function public.wa_webhook(p_token uuid, p_body text, p_signature text)
@@ -283,12 +288,13 @@ begin
   elsif v_phone !~ '^[6-9][0-9]{9}$' then
     raise exception 'Type a 10-digit Indian mobile number';
   else
-    v_other := private.wa_team_member(p_tenant, v_phone);
+    select user_id into v_other from public.wa_bot_members where tenant_id = p_tenant and phone = v_phone and user_id <> auth.uid() limit 1;
     if v_other is not null and v_other <> auth.uid() then raise exception 'Someone else in this workspace already uses this number'; end if;
   end if;
-  update public.profiles set phone = v_phone where id = auth.uid();
-  insert into public.wa_bot_members (tenant_id, user_id, morning, updated_at) values (p_tenant, auth.uid(), coalesce(p_morning, false) and v_phone is not null, now())
-  on conflict (tenant_id, user_id) do update set morning = excluded.morning, updated_at = now();
+  -- the profile keeps the number as the person's contact phone too (a cleared bot number leaves the profile alone)
+  if v_phone is not null then update public.profiles set phone = v_phone where id = auth.uid(); end if;
+  insert into public.wa_bot_members (tenant_id, user_id, phone, morning, updated_at) values (p_tenant, auth.uid(), v_phone, coalesce(p_morning, false) and v_phone is not null, now())
+  on conflict (tenant_id, user_id) do update set phone = excluded.phone, morning = excluded.morning, updated_at = now();
   return jsonb_build_object('phone', v_phone, 'morning', coalesce(p_morning, false) and v_phone is not null);
 end $$;
 
@@ -303,6 +309,7 @@ begin
   values (p_tenant, auth.uid(), 'whatsapp_bot', 'outreach_settings', jsonb_build_object('on', coalesce(p_on, false)));
   return coalesce(p_on, false);
 end $$;
+revoke all on function public.wa_bot_me_save(uuid, text, boolean), public.wa_bot_set(uuid, boolean) from public;
 grant execute on function public.wa_bot_me_save(uuid, text, boolean), public.wa_bot_set(uuid, boolean) to authenticated;
 
 -- 09:10 IST: morning matches for members who opted in and wrote to the number in the last 24 hours
@@ -324,6 +331,7 @@ begin
   if n > 0 then perform public.outreach_kick(); end if;
   return n;
 end $$;
+revoke all on function private.wa_bot_morning() from public;
 
 do $$ begin
   perform cron.unschedule(jobid) from cron.job where jobname in ('wa_bot_morning', 'wa_bot_kick');
