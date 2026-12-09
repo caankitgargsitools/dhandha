@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseFrom, isAutomated, phoneIn, bodyText, companyFromDomain, leadFromEmail, appsScript } from "../lib/emailLead.js";
+import { parseFrom, isAutomated, phoneIn, bodyText, companyFromDomain, leadFromEmail, appsScript, portalOf, labelledFields, portalSubject } from "../lib/emailLead.js";
 
 test("sender name and address", () => {
   assert.deepEqual(parseFrom('"Ravi Kumar" <Ravi@Acme.in>'), { name: "Ravi Kumar", email: "ravi@acme.in" });
@@ -47,4 +47,35 @@ test("apps script carries the address and key as strings", () => {
   assert.ok(s.includes('var URL = "https://d.app/api/email/lead/abc";'));
   assert.ok(s.includes('var KEY = "k\\"1";'));
   assert.ok(s.includes("everyMinutes(5)"));
+});
+
+test("portal enquiry mail: the buyer, not the portal, becomes the lead", () => {
+  assert.equal(portalOf("buyleads@indiamart.com").code, "indiamart");
+  assert.equal(portalOf("enquiry@mail.justdial.com").code, "justdial");
+  assert.equal(portalOf("ravi@acme.in"), null);
+  assert.deepEqual(portalSubject("Enquiry for GST Audit Services from Ravi Kumar"), { need: "GST Audit Services", name: "Ravi Kumar" });
+  assert.deepEqual(portalSubject("Ravi Kumar is looking for Tally accountant"), { name: "Ravi Kumar", need: "Tally accountant" });
+  const f = labelledFields("Name: Ravi Kumar\nMobile: +91-98765 43210\nCity: Jaipur\nRequirement: Audit for 3 years\nEmail: ravi@acme.in");
+  assert.equal(f.name, "Ravi Kumar");
+  assert.equal(f.city, "Jaipur");
+  assert.deepEqual(f.need, ["Requirement: Audit for 3 years"]);
+
+  const jd = leadFromEmail({ from: "JD Enquiry <noreply@justdial.com>", subject: "Enquiry for Chartered Accountants from Sunita Sharma",
+    text: "Dear Business Owner,\nYou have a new enquiry.\nCaller Name: Sunita Sharma\nCaller Number: 09812345678\nArea: Malviya Nagar\nSearched For: Chartered Accountants\n\nCall 8888888888 for JD support",
+    message_id: "m1", headers: { "List-Unsubscribe": "<mailto:x>" } });
+  assert.equal(jd.portal, "justdial");
+  assert.equal(jd.row.contact_person, "Sunita Sharma");
+  assert.equal(jd.row.phone, "9812345678");
+  assert.equal(jd.row.email, null);
+  assert.equal(jd.row.city, "Malviya Nagar");
+  assert.match(jd.row.notes, /^JustDial enquiry: Chartered Accountants/);
+
+  const ti = leadFromEmail({ from: "TradeIndia <inquiry@tradeindia.com>", subject: "Inquiry for Steel Pipes from Mohan",
+    text: "Buyer Name: Mohan Lal\nCompany Name: Lal Traders\nEmail ID: mohan@laltraders.in\nMessage: Need 200 pipes", headers: { "Reply-To": "Mohan Lal <mohan@laltraders.in>" } });
+  assert.equal(ti.portal, "tradeindia");
+  assert.equal(ti.row.name, "Lal Traders");
+  assert.equal(ti.row.email, "mohan@laltraders.in");
+  assert.equal(ti.row.contact_person, "Mohan Lal");
+
+  assert.match(leadFromEmail({ from: "IndiaMART <news@indiamart.com>", subject: "Grow your business this Diwali", text: "Upgrade your plan today!" }).skip, /without a buyer/);
 });
