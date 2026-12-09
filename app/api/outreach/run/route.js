@@ -1,6 +1,7 @@
 import { anonClient } from "@/lib/supabase/anon";
 import { sendEmail, sendWhatsApp, sendInboxMessage, emailReady } from "@/lib/outreach";
 import { onlineSlots, local, addDays } from "@/lib/scheduling";
+import { parseCommand, formatReply, formatMorning } from "@/lib/waBot";
 
 export const maxDuration = 60;
 
@@ -30,8 +31,9 @@ export async function POST(request) {
     if (e2) console.error("outreach report", e2.message);
   }
   const links = await bookingLinks(supabase, key);
+  const bot = await teamBot(supabase, key); // its answers join the inbox queue just below, so they leave in this same run
   const inbox = await inboxReplies(supabase, key);
-  return Response.json({ sent: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, links, inbox });
+  return Response.json({ sent: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, links, bot, inbox });
 }
 
 // Lead Playbook "booking link" steps: work out the company's free times for the next 14 days (every salesperson,
@@ -60,6 +62,27 @@ async function bookingLinks(supabase, key) {
     if (e2) console.error("booking done", e2.message); else if (!err) made++;
   }
   return made;
+}
+
+// Dhandha on WhatsApp for the team (PENDING 29): a team member's message (or the 09:10 morning summary) → read the
+// command (lib/waBot.js, free, no AI) → the rows from the database as that member → the answer queued as free text.
+async function teamBot(supabase, key) {
+  const { data: reqs, error } = await supabase.rpc("wa_bot_claim", { p_key: key, p_limit: 20 });
+  if (error) { if (!/does not exist|Could not find/.test(error.message)) console.error("bot claim", error.message); return 0; }
+  let done = 0;
+  for (const r of reqs || []) {
+    let text = null, err = null;
+    try {
+      const parsed = r.kind === "morning" ? { cmd: "morning" } : parseCommand(r.body);
+      const { data, error: e1 } = await supabase.rpc("wa_bot_fetch", { p_key: key, p_id: r.id, p_cmd: parsed.cmd, p_words: parsed.words || [] });
+      if (e1) throw new Error(e1.message);
+      if (data?.blocked) err = "not an active team member";
+      else text = parsed.cmd === "morning" ? formatMorning(data || {}) : formatReply(parsed, data || {});
+    } catch (e) { err = e.message; }
+    const { error: e2 } = await supabase.rpc("wa_bot_answer", { p_key: key, p_id: r.id, p_text: text, p_error: err });
+    if (e2) console.error("bot answer", e2.message); else if (!err) done++;
+  }
+  return done;
 }
 
 // WhatsApp inbox: replies typed by the team (and auto-replies), sent from the workspace's own number.
