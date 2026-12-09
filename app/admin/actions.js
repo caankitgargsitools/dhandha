@@ -54,7 +54,7 @@ export async function saveModule(prev, formData) {
   const fee = priceField(formData.get("fee"), { required: true }), credits = priceField(formData.get("credits"), { required: true });
   const yearly = priceField(formData.get("yearly")), freeCredits = priceField(formData.get("free_credits"));
   if (fee.error || credits.error) return { error: "Fee and credits must be zero or more." };
-  if (yearly.error) return { error: "Yearly fee must be a number, or leave it empty for no yearly option." };
+  if (yearly.error || yearly.value === 0) return { error: "Yearly fee must be above zero, or leave it empty for no yearly option." };
   if (freeCredits.error) return { error: "Free credits must be zero or more." };
   const { error } = await supabase.rpc("admin_set_module_tiers", {
     p_code: String(formData.get("code")), p_fee: fee.value, p_credits: credits.value, p_yearly: yearly.value,

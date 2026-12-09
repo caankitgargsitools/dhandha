@@ -122,9 +122,11 @@ create or replace function public.admin_set_module_tiers(p_code text, p_fee nume
 returns void language plpgsql security definer set search_path to '' as $$
 begin
   if not public.is_platform_admin() then raise exception 'admins only'; end if;
-  if coalesce(p_fee, 0) < 0 or coalesce(p_credits, 0) < 0 or coalesce(p_yearly, 0) < 0 or coalesce(p_free_credits, 0) < 0 then
+  if coalesce(p_fee, 0) < 0 or coalesce(p_credits, 0) < 0 or coalesce(p_free_credits, 0) < 0 then
     raise exception 'amounts must be zero or more';
   end if;
+  -- a yearly fee of 0 would give the module away for a year inside any paid yearly plan
+  if p_yearly is not null and p_yearly <= 0 then raise exception 'the yearly fee must be above zero, or empty for no yearly option'; end if;
   update public.modules set monthly_fee_inr = coalesce(p_fee, monthly_fee_inr), included_credits = coalesce(p_credits, included_credits),
     yearly_fee_inr = p_yearly, is_free = coalesce(p_free, false), free_monthly_credits = coalesce(p_free_credits, 0)
   where code = p_code;
@@ -151,7 +153,7 @@ grant execute on function public.admin_set_suite(numeric, numeric, numeric) to a
 
 -- (b) free tier: every workspace gets the free modules' monthly credits on the 1st (India time), once a month
 create table if not exists public.free_credit_grants (
-  tenant_id uuid not null references public.tenants(id),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
   month text not null check (month ~ '^\d{4}-\d{2}$'),
   credits numeric not null,
   modules text[] not null default '{}',
@@ -162,7 +164,9 @@ alter table public.free_credit_grants enable row level security;
 drop policy if exists free_credit_grants_read on public.free_credit_grants;
 create policy free_credit_grants_read on public.free_credit_grants for select to authenticated
   using (public.is_tenant_member(tenant_id) or public.is_platform_admin());
--- written only by private.free_credits_monthly (security definer); no insert / update / delete policies
+-- written only by private.free_credits_monthly (security definer); no insert / update / delete policies or grants
+revoke all on public.free_credit_grants from anon;
+revoke insert, update, delete, truncate on public.free_credit_grants from authenticated;
 
 create or replace function private.free_credits_monthly(p_month text default null)
 returns int language plpgsql security definer set search_path to '' as $$
@@ -173,7 +177,9 @@ begin
   select coalesce(sum(free_monthly_credits), 0), coalesce(array_agg(code order by sort), '{}')
     into v_total, v_mods from public.modules where is_free and free_monthly_credits > 0;
   if v_total <= 0 then return 0; end if;
-  for t in select id from public.tenants loop
+  -- demo workspaces (public.demo_seed) get nothing, so removing them before go-live leaves no grants behind
+  for t in select x.id from public.tenants x
+           where not exists (select 1 from public.demo_seed d where d.table_name = 'tenants' and d.row_id = x.id::text) loop
     -- one grant per workspace per month: a second run in the same month adds nothing
     insert into public.free_credit_grants (tenant_id, month, credits, modules) values (t.id, v_month, v_total, v_mods)
     on conflict (tenant_id, month) do nothing;
