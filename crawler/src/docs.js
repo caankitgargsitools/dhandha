@@ -445,7 +445,8 @@ async function runProbe(browser, pr) {
         else if (a.css) await page.locator(a.css).first().click({ timeout: 10000 });
         else if (a.fill) await page.locator(a.fill.css).first().fill(String(a.fill.value), { timeout: 10000 });
         // read-only look inside the page (e.g. the HTML around a link) — the developer's own expression, result kept
-        else if (a.js) network.push({ step: "js", result: String(await page.evaluate(a.js)).slice(0, 8000) });
+        // 30 s cap: a script awaiting a fetch that never answers held the whole worker for an hour (probe 108, 9 Dec)
+        else if (a.js) network.push({ step: "js", result: String(await Promise.race([page.evaluate(a.js), new Promise((_, no) => setTimeout(() => no(new Error("script step took over 30 s")), 30000))])).slice(0, 8000) });
         await page.waitForTimeout(a.wait || 3000);
       } catch (e) { network.push({ step: a, error: e.message.split("\n")[0] }); }
     }
