@@ -5,17 +5,20 @@ import { createRazorpayOrder, razorpayReady } from "@/lib/razorpay";
 
 // Prices the purchase in SQL, opens a Razorpay order for exactly that amount and returns what Checkout needs.
 // Credits are added only when Razorpay's signed webhook confirms the payment.
-export async function startCheckout({ kind, amount, modules, suite }) {
+export async function startCheckout({ kind, amount, modules, suite, period }) {
   const { supabase, user, isAdmin, tenant, companies } = await getContext();
   // the workspace's fixed billing company, never whichever client company is selected in the top bar
   const company = companies.find((c) => c.id === tenant.billing_company_id) || companies[0];
   if (!isAdmin) return { error: "Only the workspace admin can pay." };
   if (!razorpayReady()) return { error: "Online payment is not switched on yet. Please contact support." };
-  const { data: q, error } = await supabase.rpc("billing_create_order", {
+  const args = {
     p_company: company.id, p_kind: kind === "plan" ? "plan" : "topup",
     p_amount: kind === "topup" ? Number(amount) || 0 : null,
     p_modules: Array.isArray(modules) ? modules.map(String).slice(0, 10) : [], p_suite: !!suite,
-  });
+  };
+  // 365-day plans go through the 6-argument version; 30-day ones keep the original call
+  if (kind === "plan" && Number(period) === 365) args.p_period_days = 365;
+  const { data: q, error } = await supabase.rpc("billing_create_order", args);
   if (error) return { error: error.message.replace(/^.*?: /, "") };
   let order;
   try {
@@ -28,7 +31,7 @@ export async function startCheckout({ kind, amount, modules, suite }) {
   const { data: c } = await supabase.from("companies").select("phone, signatory_mobile").eq("id", company.id).maybeSingle();
   return {
     keyId: process.env.RAZORPAY_KEY_ID, orderId: order.id, amount: q.amount_paise, name: "Dhandha",
-    description: kind === "plan" ? `Plan: ${q.modules.join(", ")}` : `${q.credits} credits`,
+    description: kind === "plan" ? `Plan (${q.period_days || 30} days): ${q.modules.join(", ")}` : `${q.credits} credits`,
     prefill: { name: company.legal_name, email: user.email, contact: c?.signatory_mobile || c?.phone || "" },
   };
 }
