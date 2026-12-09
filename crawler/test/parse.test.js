@@ -84,3 +84,13 @@ Prev`;
   const linked = parseGemText(text, undefined, { "GEM/2026/B/7670847": "https://bidplus.gem.gov.in/showbidDocument/9455923" });
   assert.equal(linked[0].url, "https://bidplus.gem.gov.in/showbidDocument/9455923");
 });
+
+test("sessionExpired spots the portal's session-ended pages", async () => {
+  const { sessionExpired } = await import("../src/adapters/gepnic.js");
+  assert.equal(sessionExpired("Your session in the client area has expired. « Click here to Re-Login »"), true);
+  assert.equal(sessionExpired("Session timed out. Please login again"), true);
+  assert.equal(sessionExpired("Invalid session"), true);
+  assert.equal(sessionExpired("Tenders by Organisation | Organisation Name | Tender Count"), false);
+  assert.equal(sessionExpired(""), false);
+  assert.equal(sessionExpired(null), false);
+});
