@@ -136,3 +136,14 @@ Social lead sources:
 113. `pending/90_doc_chunks_unlogged.sql` (18 Nov, one-off pg_cron job) — `tender_doc_chunks` set UNLOGGED: the file hand-over buffer no longer writes the WAL (its churn throttled the database on 1–3 and 16–17 Nov).
 114. `pending/91_ai_usage_log.sql` (26 Nov, execute_sql) — `ai_usage_log(key, row)`: worker routes (AI tender check, voice turns) log AI spend with their worker / ingest key; the anonymous client was refused by the `ai_usage` insert policy, so nothing was logged 2–26 Nov.
 115. `pending/92_prefetch_gem.sql` (3 Dec, execute_sql) — `private.queue_prefetch` no longer skips GeM: GeM bids are fetched (no captcha) and pre-checked free, within the 40-a-day limit per company.
+116. `pending/93_ops_security.sql` (9 Dec) — operations and security: EXECUTE revoked from `anon` / PUBLIC on 42 SECURITY DEFINER functions only signed-in pages call (signed-in users keep it; worker-key functions and the public token pages / webhooks keep anon — list in the file); `demo_seed` readable by platform admins (Go-live count); five seed tickets of 4–6 Oct registered in `demo_seed`; queued doc jobs older than 6 h marked failed ("expired: never claimed"); `private.app_config.gepnic_prefetch` = 'off' (checked by `private.gepnic_prefetch_on()` in `private.queue_prefetch` / `private.prefetch_batch`: only GeM is prefetched while NIC portals ask a captcha for lists; 'on' brings them back); `public.city_rx(city)` and `winner_prospects` match a preferred city as a whole word in the bidder's city or address (old / new names, e.g. Gurgaon / Gurugram) or the award's state, instead of an exact `bidder_city`.
+
+### Server-only tables (RLS on, no policy — by design)
+Only SECURITY DEFINER functions, triggers and pg_cron read or write these; signed-in and anonymous clients see nothing:
+- `portal_sessions` — captcha session per portal (worker: `session_*`; admins read through `portal_sessions_view()`).
+- `crawler_probes` — portal probes (inserted with SQL by the developer; `probe_claim` / `probe_report`).
+- `winback_log` — once-only record of win-back tasks (`private.winback_run`).
+- `web_widget_hits` — per-network rate limit for the website widget (`web_widget_lead_form`).
+- `email_lead_seen` — each forwarded email once (`email_lead`).
+- `tender_texts` — extracted tender text for learning (`tender_text_save`, format learning).
+- `demo_seed` — written by seed scripts only; platform admins may read it since 93 (Go-live checklist count).

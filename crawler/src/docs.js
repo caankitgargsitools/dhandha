@@ -7,7 +7,7 @@
 import { chromium } from "playwright";
 import { readFile } from "node:fs/promises";
 import { GEPNIC } from "./sources.js";
-import { parseDetail, parseTitleCell, gotoPublic } from "./adapters/gepnic.js";
+import { parseDetail, parseTitleCell, gotoPublic, sessionExpired } from "./adapters/gepnic.js";
 import { unzip } from "./unzip.js";
 import { pdfLinks } from "./pdfLinks.js";
 import { readResults, RESULTS_LIST } from "./adapters/gepnicResults.js";
@@ -104,8 +104,8 @@ async function captchaFromPerson(page, job, channel = jobChannel(job), label = "
 }
 
 // Organisation list → this tender's organisation → the tender's row → its detail page.
-async function openTender(page, site, job, say = (step) => update(job, { step })) {
-  await gotoPublic(page, site.base, "?page=FrontEndTendersByOrganisation&service=page");
+async function openTender(page, site, job, say = (step) => update(job, { step }), onExpired = null) {
+  await gotoPublic(page, site.base, "?page=FrontEndTendersByOrganisation&service=page", { onExpired });
   const orgs = await page.$$eval("table.list_table tr, table#table tr", (trs) => trs
     .map((tr) => ({ name: tr.cells[1]?.innerText.trim(), href: tr.querySelector("td a")?.getAttribute("href") })).filter((r) => r.href && r.name));
   // An empty organisation list is the portal refusing us (session expired, captcha or error page), not a withdrawn
@@ -251,10 +251,18 @@ async function upload(job, files) {
 // learned from when it asks again or says the session ended (session_event → portal_session_log).
 const SESSION_IDLE_MS = 45 * 60000, LIVE_IDLE_MS = 24 * 3600000;
 const KEEPALIVE_MS = 4 * 60000;
-const EXPIRED_RX = /session\s+(?:has\s+)?(?:expired|timed?\s*out)|session\s+time\s*out|invalid\s+session/i;
 const MAX_OPEN_PAGES = Math.max(2, Number(env.MAX_OPEN_PAGES || 5)); // all portal pages, live or not
 const sessions = new Map(); // portal -> { ctx, page, last, live, touched }
 const event = (portal, e, cookies = null) => rpc("session_event", { p_portal: portal, p_event: e, p_runner: RUNNER, p_cookies: cookies }).catch((x) => log("session_event", x.message));
+// The portal answered "session expired" / "Re-Login": a live session row must not keep saying "live" (9 Dec).
+// session_event 'expired' logs how long it lasted, clears the cookies, sets the row to expired and pushes the admins.
+async function markExpired(portal, s) {
+  if (!s?.live) return;
+  s.live = false;
+  log(`session ${portal}: the portal ended the session`);
+  await event(portal, "expired");
+}
+const pageExpired = async (page) => sessionExpired(await page.evaluate(() => document.body?.innerText.slice(0, 4000) || "").catch(() => ""));
 const saveCookies = async (portal, s) => event(portal, "cookies", await s.ctx.cookies().catch(() => null));
 // Close sessions idle past their limit, then keep at most MAX_OPEN_PAGES pages open (non-live ones go first).
 async function evictIdle(keep = null) {
@@ -301,7 +309,7 @@ async function openSession(browser, req) {
   let asked = false;
   try {
     log(`session ${portal}`);
-    if (req.tender_ref && await openTender(s.page, site, { tender_ref: req.tender_ref, authority: req.authority }, say)) {
+    if (req.tender_ref && await openTender(s.page, site, { tender_ref: req.tender_ref, authority: req.authority }, say, () => markExpired(portal, s))) {
       if (await hasCaptcha(s.page)) { await captchaFromPerson(s.page, null, ch); asked = true; }
       // the documents usually ask for the captcha: click the first one (the file itself is not kept)
       const link = await s.page.$("a[id*=docDownoad], a[id*=DirectLink], a:has-text('Download as zip')");
@@ -373,7 +381,8 @@ async function winnersInSession(site, s, ch, say) {
   winnersTried.set(portal, today); // one try a portal a day, so an unanswered results captcha is not asked again and again
   try {
     await say("Tender winners: opening the results page");
-    await gotoPublic(s.page, site.base, RESULTS_LIST);
+    await gotoPublic(s.page, site.base, RESULTS_LIST, { onExpired: () => markExpired(portal, s) });
+    if (!s.live) { await say("Tender winners skipped: the portal ended the session — start it again"); s.last = Date.now(); return; }
     if (await hasCaptcha(s.page)) {
       if (winnersAsked.get(portal) === today) { await rpc("session_update", { p_portal: portal, p_state: "live", p_step: "Live — tender winners could not be read today" }).catch(() => {}); s.last = Date.now(); return; }
       // the results form also has Tender ID / Keyword boxes; an empty search is refused and the captcha shown again
@@ -415,7 +424,7 @@ async function keepAlive() {
     if (site) await s.page.goto(site.base, { timeout: 30000, waitUntil: "domcontentloaded" }).catch(() => {});
     // the portal says the session ended: learn how long it lasted and tell the admin
     const text = await s.page.evaluate(() => document.body?.innerText.slice(0, 4000) || "").catch(() => "");
-    if (s.live && EXPIRED_RX.test(text)) { await event(portal, "expired"); await dropSession(portal); }
+    if (s.live && sessionExpired(text)) { await markExpired(portal, s); await dropSession(portal); }
   }
 }
 async function dropSession(portal) { const s = sessions.get(portal); if (s) { sessions.delete(portal); await s.ctx.close().catch(() => {}); } }
@@ -539,7 +548,7 @@ async function runJob(browser, job) {
   current = job;
   try {
     log(`job ${job.id}: ${job.portal} ${job.tender_ref}`);
-    if (!(await openTender(page, site, job))) {
+    if (!(await openTender(page, site, job, undefined, () => markExpired(job.portal, sess)))) {
       await update(job, { status: "failed", error: "This tender is no longer listed on the portal (it may have closed or been withdrawn)." });
       return;
     }
@@ -556,6 +565,8 @@ async function runJob(browser, job) {
     else if (sess.live) await event(job.portal, "served");
   } catch (e) {
     broken = true;
+    // a page that says the session ended: the captcha session row goes to expired instead of staying "live"
+    if (!page.isClosed() && await pageExpired(page)) await markExpired(job.portal, sess);
     log(`job ${job.id} failed: ${e.message}`);
     await update(job, { status: "failed", error: e.message === "stopped" ? "Stopped." : e.message.split("\n")[0] }).catch(() => {});
   } finally {

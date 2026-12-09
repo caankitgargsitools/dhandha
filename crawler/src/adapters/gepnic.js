@@ -11,11 +11,20 @@ const ORGS = "?page=FrontEndTendersByOrganisation&service=page";
 // Since late Nov 2026 NIC portals answer a deep link opened without a session with "Your session in the client
 // area has expired" (probes 93/94, 9 Dec). Open the home page first so the portal sets its session cookie.
 export const SESSION_EXPIRED = /session in the client area has expired|session has expired|re-login/i;
+// other wordings portals use when they end a session ("session expired", "session timed out", "invalid session")
+const SESSION_ENDED = /session\s+(?:has\s+)?(?:expired|timed?\s*out)|session\s+time\s*out|invalid\s+session/i;
+// true when the page text says the portal ended the session (the captcha session row must then stop saying "live")
+export function sessionExpired(text) {
+  const t = String(text || "");
+  return SESSION_EXPIRED.test(t) || SESSION_ENDED.test(t);
+}
 
-export async function gotoPublic(page, base, query, { timeout = 60000 } = {}) {
+// onExpired: called when the portal answered "session expired" (the docs worker marks its captcha session expired)
+export async function gotoPublic(page, base, query, { timeout = 60000, onExpired = null } = {}) {
   await page.goto(base + query, { waitUntil: "domcontentloaded", timeout });
   const text = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
-  if (!SESSION_EXPIRED.test(text)) return;
+  if (!sessionExpired(text)) return;
+  if (onExpired) await Promise.resolve(onExpired(text)).catch(() => {});
   await page.goto(base, { waitUntil: "domcontentloaded", timeout });
   await page.waitForTimeout(1500);
   await page.goto(base + query, { waitUntil: "domcontentloaded", timeout });
