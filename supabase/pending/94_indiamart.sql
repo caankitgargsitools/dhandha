@@ -118,7 +118,7 @@ end $$;
 create or replace function public.indiamart_report(p_key text, p_company uuid, p_items jsonb, p_until timestamptz, p_error text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare l public.indiamart_links; it jsonb; r jsonb; v_id uuid; v_owner uuid; res jsonb; v_phone text; v_email text; v_u uuid;
-  n_new int := 0; n_rep int := 0; v_first text; v_note text;
+  n_new int := 0; n_rep int := 0; v_first text; v_note text; v_owners uuid[] := '{}';
 begin
   if not private.outreach_key_ok(p_key) then raise exception 'bad worker key'; end if;
   select * into l from public.indiamart_links where company_id = p_company;
@@ -143,6 +143,7 @@ begin
       insert into public.crm_activities (tenant_id, company_id, lead_id, kind, body)
         values (l.tenant_id, p_company, v_id, 'note', 'Enquired again on IndiaMART' || E'\n\n' || v_note);
       update public.indiamart_seen set lead_id = v_id, repeat = true where company_id = p_company and query_id = it->>'query_id';
+      update public.enrollments set status = 'replied', stopped_reason = 'Enquired again on IndiaMART' where lead_id = v_id and status = 'active';
       n_rep := n_rep + 1;
       if v_owner is not null then perform private.push_to(v_owner, 'IndiaMART: asked again', coalesce(r->>'contact_person', r->>'name') || ' — ' || coalesce(it->>'product', 'enquiry'), '/app/leads/' || v_id, 'im:' || v_id); end if;
       continue;
@@ -154,13 +155,16 @@ begin
     update public.leads set source_detail = 'indiamart_api' where id = v_id;
     insert into public.crm_activities (tenant_id, company_id, lead_id, kind, body) values (l.tenant_id, p_company, v_id, 'note', 'Came in from IndiaMART' || E'\n\n' || v_note);
     update public.indiamart_seen set lead_id = v_id where company_id = p_company and query_id = it->>'query_id';
+    select owner_id into v_owner from public.leads where id = v_id;
+    if v_owner is not null then v_owners := v_owners || v_owner; end if;
     n_new := n_new + 1;
     if v_first is null then v_first := coalesce(r->>'contact_person', r->>'name') || ' — ' || coalesce(nullif(it->>'product', ''), 'enquiry'); end if;
   end loop;
   update public.indiamart_links set last_pulled_at = greatest(coalesce(last_pulled_at, p_until), p_until), last_ok_at = now(), last_error = null,
     leads = leads + n_new, repeats = repeats + n_rep, updated_at = now() where company_id = p_company;
   if n_new > 0 then
-    for v_u in select user_id from public.tenant_members where tenant_id = l.tenant_id and role in ('admin', 'manager') loop
+    -- admins / managers, and whoever lead routing gave a new lead to
+    for v_u in select user_id from public.tenant_members where tenant_id = l.tenant_id and (role in ('admin', 'manager') or user_id = any(v_owners)) loop
       perform private.push_to(v_u, case when n_new = 1 then 'New IndiaMART enquiry' else n_new || ' new IndiaMART enquiries' end,
         v_first || case when n_new > 1 then ' and ' || (n_new - 1) || ' more' else '' end, '/app/leads?source=indiamart', 'im-batch:' || p_company);
     end loop;
@@ -234,5 +238,8 @@ begin
 end $$;
 
 revoke execute on function private.indiamart_kick(uuid) from public, anon, authenticated;
+-- the browser only reads these tables (RLS has no write policy; this also takes away the default write grants)
+revoke insert, update, delete, truncate, references, trigger on public.indiamart_links, public.indiamart_seen from anon, authenticated;
+revoke select on public.indiamart_seen from anon;
 
 select cron.schedule('indiamart_pull', '23 * * * *', $$select private.indiamart_kick(null)$$);

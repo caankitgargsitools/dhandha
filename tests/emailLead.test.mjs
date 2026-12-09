@@ -78,4 +78,7 @@ test("portal enquiry mail: the buyer, not the portal, becomes the lead", () => {
   assert.equal(ti.row.contact_person, "Mohan Lal");
 
   assert.match(leadFromEmail({ from: "IndiaMART <news@indiamart.com>", subject: "Grow your business this Diwali", text: "Upgrade your plan today!" }).skip, /without a buyer/);
+  // a promotion with the portal's helpline in it is not a lead
+  assert.match(leadFromEmail({ from: "JustDial <offers@justdial.com>", subject: "Get 3x more calls this Diwali", text: "Upgrade now. Call 08888888888 for JD support" }).skip, /without a buyer/);
+  assert.match(leadFromEmail({ from: "IndiaMART <news@indiamart.com>", subject: "Your plan expires soon", text: "Renew today: 096-9696-9696" }).skip, /without a buyer/);
 });
