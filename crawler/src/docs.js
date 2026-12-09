@@ -7,7 +7,7 @@
 import { chromium } from "playwright";
 import { readFile } from "node:fs/promises";
 import { GEPNIC } from "./sources.js";
-import { parseDetail, parseTitleCell } from "./adapters/gepnic.js";
+import { parseDetail, parseTitleCell, gotoPublic } from "./adapters/gepnic.js";
 import { unzip } from "./unzip.js";
 import { pdfLinks } from "./pdfLinks.js";
 import { readResults, RESULTS_LIST } from "./adapters/gepnicResults.js";
@@ -105,7 +105,7 @@ async function captchaFromPerson(page, job, channel = jobChannel(job), label = "
 
 // Organisation list → this tender's organisation → the tender's row → its detail page.
 async function openTender(page, site, job, say = (step) => update(job, { step })) {
-  await page.goto(site.base + "?page=FrontEndTendersByOrganisation&service=page", { waitUntil: "domcontentloaded", timeout: 60000 });
+  await gotoPublic(page, site.base, "?page=FrontEndTendersByOrganisation&service=page");
   const orgs = await page.$$eval("table.list_table tr, table#table tr", (trs) => trs
     .map((tr) => ({ name: tr.cells[1]?.innerText.trim(), href: tr.querySelector("td a")?.getAttribute("href") })).filter((r) => r.href && r.name));
   // An empty organisation list is the portal refusing us (session expired, captcha or error page), not a withdrawn
@@ -373,7 +373,7 @@ async function winnersInSession(site, s, ch, say) {
   winnersTried.set(portal, today); // one try a portal a day, so an unanswered results captcha is not asked again and again
   try {
     await say("Tender winners: opening the results page");
-    await s.page.goto(site.base + RESULTS_LIST, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await gotoPublic(s.page, site.base, RESULTS_LIST);
     if (await hasCaptcha(s.page)) {
       if (winnersAsked.get(portal) === today) { await rpc("session_update", { p_portal: portal, p_state: "live", p_step: "Live — tender winners could not be read today" }).catch(() => {}); s.last = Date.now(); return; }
       // the results form also has Tender ID / Keyword boxes; an empty search is refused and the captcha shown again

@@ -3,7 +3,7 @@
 // Only the public result pages are read. Where a portal puts its results behind a captcha, a person types it in Dhandha (captcha.js).
 import { hasCaptcha } from "../captcha.js";
 import { parseIstDate, rupees, industryPack, stateFrom } from "../classify.js";
-import { parseTitleCell } from "./gepnic.js";
+import { parseTitleCell, gotoPublic } from "./gepnic.js";
 
 const LIST = "?page=ResultOfTenders&service=page";
 const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
@@ -88,7 +88,7 @@ export async function crawlGepnicResults(browser, site, { maxPages = 10, maxAwar
   const ctx = await browser.newContext({ locale: "en-IN", userAgent: "Mozilla/5.0 (DhandhaBot; tender alerts for registered businesses)" });
   const page = await ctx.newPage();
   try {
-    await page.goto(site.base + LIST, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await gotoPublic(page, site.base, LIST);
     // The results list sits behind a captcha: a person types it in Dhandha (see captcha.js), or the step is skipped.
     if (await hasCaptcha(page)) {
       const ok = captcha && await captcha(page, { portal: site.portal, purpose: "Results of tenders (winners)", onWait: () => progress({ phase: "captcha" }) });

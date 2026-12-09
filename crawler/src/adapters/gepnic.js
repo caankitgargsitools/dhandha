@@ -8,6 +8,19 @@ import { dumpPage } from "../dump.js";
 const LIST = "?page=FrontEndListTendersbyDate&service=page";
 const ORGS = "?page=FrontEndTendersByOrganisation&service=page";
 
+// Since late Nov 2026 NIC portals answer a deep link opened without a session with "Your session in the client
+// area has expired" (probes 93/94, 9 Dec). Open the home page first so the portal sets its session cookie.
+export const SESSION_EXPIRED = /session in the client area has expired|session has expired|re-login/i;
+
+export async function gotoPublic(page, base, query, { timeout = 60000 } = {}) {
+  await page.goto(base + query, { waitUntil: "domcontentloaded", timeout });
+  const text = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
+  if (!SESSION_EXPIRED.test(text)) return;
+  await page.goto(base, { waitUntil: "domcontentloaded", timeout });
+  await page.waitForTimeout(1500);
+  await page.goto(base + query, { waitUntil: "domcontentloaded", timeout });
+}
+
 export function parseTitleCell(text) {
   // "[Title of work] [Ref No][2026_HRY_412871_1]" — the last bracket is the tender ID
   const parts = [...String(text).matchAll(/\[([^\]]*)\]/g)].map((m) => m[1].trim());
@@ -39,7 +52,7 @@ export async function crawlGepnic(browser, site, { maxOrgs = 400, maxDetails = 4
   try {
     // "Tenders by Organisation" is public (no captcha): the list of organisations with their tender counts,
     // and each organisation's page lists all of its active tenders. Together that is every active tender.
-    await page.goto(site.base + ORGS, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await gotoPublic(page, site.base, ORGS);
     const orgs = await page.$$eval("table.list_table tr, table#table tr", (trs) => trs
       .map((tr) => ({ cells: [...tr.querySelectorAll("td")].map((td) => td.innerText.trim()), href: tr.querySelector("td a")?.getAttribute("href") }))
       .filter((r) => r.href && /^\d+\.?$/.test(r.cells[0] || "")));
