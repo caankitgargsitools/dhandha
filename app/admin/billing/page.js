@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getAdminContext } from "@/lib/admin";
 import { fmtDate, inr } from "@/lib/session";
 import FormState from "@/app/app/FormState";
@@ -49,11 +50,9 @@ export default async function AdminBilling() {
           </div>
           <div><label htmlFor="seller_address">Address</label><textarea id="seller_address" name="seller_address" rows={2} defaultValue={s?.seller_address || ""} /></div>
           <div className="form-grid">
-            <div><label htmlFor="suite_fee_inr">Full suite fee ₹ / 30 days</label><input id="suite_fee_inr" name="suite_fee_inr" inputMode="decimal" defaultValue={s?.suite_fee_inr ?? 2499} /></div>
-            <div><label htmlFor="suite_credits">Full suite credits</label><input id="suite_credits" name="suite_credits" inputMode="decimal" defaultValue={s?.suite_credits ?? 1500} /></div>
             <div><label htmlFor="min_topup_inr">Smallest top-up ₹</label><input id="min_topup_inr" name="min_topup_inr" inputMode="decimal" defaultValue={s?.min_topup_inr ?? 200} /></div>
           </div>
-          <p className="tiny faint" style={{ margin: 0 }}>Invoices already issued keep the details they were issued with. Numbers run per financial year: {s?.invoice_prefix || "DH"}/2026-27/0001.</p>
+          <p className="tiny faint" style={{ margin: 0 }}>Invoices already issued keep the details they were issued with. Numbers run per financial year: {s?.invoice_prefix || "DH"}/2026-27/0001. Plan and suite prices are on <Link href="/admin/pricing">Pricing</Link>.</p>
         </FormState>
       </div>
 

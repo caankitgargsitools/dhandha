@@ -4,6 +4,7 @@ import { Sparkline } from "@/components/Charts";
 import Icon from "@/components/Icon";
 import { TopUp, PlanPicker } from "@/components/BillingForms";
 import { razorpayReady } from "@/lib/razorpay";
+import { freeAllowance } from "@/lib/billing";
 
 const ORDER_CHIP = { draft: ["mute", "Not started"], created: ["warn", "Awaiting payment"], paid: ["ok", "Paid"], failed: ["bad", "Failed"] };
 
@@ -26,6 +27,8 @@ export default async function Wallet() {
   const paidTill = active.length ? active.reduce((m, s) => (new Date(s.current_period_end) > new Date(m) ? s.current_period_end : m), active[0].current_period_end) : null;
   const ready = razorpayReady() && settings?.seller_gstin && settings?.seller_state;
   const gstRate = Number(settings?.gst_rate ?? 18);
+  const free = freeAllowance(modules || []);
+  const anyYearly = (modules || []).some((m) => !m.is_free && m.yearly_fee_inr != null);
 
   return (
     <div className="stack">
@@ -43,28 +46,30 @@ export default async function Wallet() {
         <div className="grid-2" style={{ alignItems: "start" }}>
           <div className="panel"><h3>Buy credits</h3><TopUp gstRate={gstRate} minTopup={Number(settings?.min_topup_inr ?? 200)} disabled={!ready} /></div>
           <div className="panel"><h3>Pay for your plan</h3>
-            <PlanPicker modules={modules || []} active={active.map((s) => s.module_code)} gstRate={gstRate} suiteFee={Number(settings?.suite_fee_inr ?? 2499)} suiteCredits={Number(settings?.suite_credits ?? 1500)} disabled={!ready} /></div>
+            <PlanPicker modules={modules || []} active={active.map((s) => s.module_code)} gstRate={gstRate} suiteFee={Number(settings?.suite_fee_inr ?? 2499)} suiteCredits={Number(settings?.suite_credits ?? 1500)} suiteYearlyFee={settings?.suite_yearly_fee_inr ?? null} disabled={!ready} /></div>
         </div>
       ) : <p className="small muted">Only the workspace admin can make payments.</p>}
 
       <div className="panel">
         <h3>Modules</h3>
         <div className="table-wrap"><table>
-          <thead><tr><th>Module</th><th>Includes</th><th>Monthly fee</th><th>Credits included</th><th>Status</th></tr></thead>
+          <thead><tr><th>Module</th><th>Includes</th><th>Fee / 30 days</th>{anyYearly && <th>Fee / 365 days</th>}<th>Credits included</th><th>Status</th></tr></thead>
           <tbody>
             {modules?.map((m) => {
               const s = subBy[m.code];
               return (
                 <tr key={m.code}>
                   <td><strong>{m.name}</strong></td><td className="small">{m.description}</td>
-                  <td>₹{inr(m.monthly_fee_inr)}</td><td>{inr(m.included_credits)}</td>
-                  <td><span className={`chip ${live(s) ? (s.status === "active" ? "ok" : "info") : "mute"}`}>{live(s) ? `${s.status} till ${fmtDate(s.current_period_end).replace(/ \d{4}$/, "")}` : "off"}</span></td>
+                  <td>{m.is_free ? "Free" : `₹${inr(m.monthly_fee_inr)}`}</td>
+                  {anyYearly && <td>{m.is_free ? "Free" : m.yearly_fee_inr != null ? `₹${inr(m.yearly_fee_inr)}` : "—"}</td>}
+                  <td>{m.is_free ? `${inr(m.free_monthly_credits)} a month` : inr(m.included_credits)}</td>
+                  <td>{m.is_free ? <span className="chip ok">free</span> : <span className={`chip ${live(s) ? (s.status === "active" ? "ok" : "info") : "mute"}`}>{live(s) ? `${s.status} till ${fmtDate(s.current_period_end).replace(/ \d{4}$/, "")}` : "off"}</span>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table></div>
-        <p className="muted small" style={{ marginBottom: 0 }}>Prices exclude {gstRate}% GST.</p>
+        <p className="muted small" style={{ marginBottom: 0 }}>Prices exclude {gstRate}% GST.{free.credits > 0 ? ` Every workspace gets ${inr(free.credits)} free credits on the 1st of each month.` : ""}</p>
       </div>
 
       {((invoices || []).length > 0 || (orders || []).length > 0) && (
@@ -81,7 +86,7 @@ export default async function Wallet() {
             <h3>Payments</h3>
             {(orders || []).map((o) => (
               <div key={o.id} className="row between small" style={{ padding: "6px 0", borderTop: "1px solid var(--line-soft)" }}>
-                <span>{o.kind === "topup" ? `${inr(o.credits)} credits` : o.suite ? "Full suite" : `Plan: ${o.modules.join(", ")}`}<div className="tiny faint">{fmtDate(o.created_at)}</div></span>
+                <span>{o.kind === "topup" ? `${inr(o.credits)} credits` : o.suite ? `Full suite${o.period_days === 365 ? " · 365 days" : ""}` : `Plan${o.period_days === 365 ? " (365 days)" : ""}: ${o.modules.join(", ")}`}<div className="tiny faint">{fmtDate(o.created_at)}</div></span>
                 <span className="row" style={{ gap: 8 }}><span className="num">₹{inr(o.total_inr)}</span><span className={`chip ${ORDER_CHIP[o.status][0]}`}>{ORDER_CHIP[o.status][1]}</span></span>
               </div>
             ))}

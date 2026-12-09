@@ -4,6 +4,7 @@ import { getAdminContext } from "@/lib/admin";
 import { readXlsx } from "@/lib/xlsx";
 import { parseCsv } from "@/lib/leads";
 import { mcaFromRows } from "@/lib/mca";
+import { priceField } from "@/lib/billing";
 
 export async function adjustCredits(prev, formData) {
   const { supabase } = await getAdminContext();
@@ -50,11 +51,33 @@ export async function savePrice(prev, formData) {
 
 export async function saveModule(prev, formData) {
   const { supabase } = await getAdminContext();
-  const fee = Number(formData.get("fee")), credits = Number(formData.get("credits"));
-  if (!(fee >= 0) || !(credits >= 0)) return { error: "Fee and credits must be zero or more." };
-  const { error } = await supabase.rpc("admin_set_module", { p_code: String(formData.get("code")), p_fee: fee, p_credits: credits });
+  const fee = priceField(formData.get("fee"), { required: true }), credits = priceField(formData.get("credits"), { required: true });
+  const yearly = priceField(formData.get("yearly")), freeCredits = priceField(formData.get("free_credits"));
+  if (fee.error || credits.error) return { error: "Fee and credits must be zero or more." };
+  if (yearly.error) return { error: "Yearly fee must be a number, or leave it empty for no yearly option." };
+  if (freeCredits.error) return { error: "Free credits must be zero or more." };
+  const { error } = await supabase.rpc("admin_set_module_tiers", {
+    p_code: String(formData.get("code")), p_fee: fee.value, p_credits: credits.value, p_yearly: yearly.value,
+    p_free: formData.get("free") === "on", p_free_credits: freeCredits.value ?? 0,
+  });
   if (error) return { error: error.message };
   revalidatePath("/admin/pricing");
+  revalidatePath("/app/wallet");
+  return { message: "Saved." };
+}
+
+// Admin → Pricing: the full suite (all paid modules) for 30 days, and optionally for 365 days.
+export async function saveSuite(prev, formData) {
+  const { supabase } = await getAdminContext();
+  const fee = priceField(formData.get("suite_fee"), { required: true }), credits = priceField(formData.get("suite_credits"), { required: true });
+  const yearly = priceField(formData.get("suite_yearly"));
+  if (fee.error || !(fee.value > 0)) return { error: "The suite fee must be above zero." };
+  if (credits.error) return { error: "Credits must be zero or more." };
+  if (yearly.error || yearly.value === 0) return { error: "Yearly fee must be above zero, or leave it empty for no yearly option." };
+  const { error } = await supabase.rpc("admin_set_suite", { p_fee: fee.value, p_credits: credits.value, p_yearly: yearly.value });
+  if (error) return { error: error.message };
+  revalidatePath("/admin/pricing");
+  revalidatePath("/app/wallet");
   return { message: "Saved." };
 }
 
@@ -62,7 +85,7 @@ export async function saveBilling(prev, formData) {
   const { supabase } = await getAdminContext();
   const gstin = String(formData.get("seller_gstin") || "").trim().toUpperCase();
   if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return { error: "That GSTIN does not look right (15 characters, e.g. 06ABCDE1234F1Z5)." };
-  const keys = ["seller_name", "seller_gstin", "seller_state", "seller_address", "sac_code", "invoice_prefix", "suite_fee_inr", "suite_credits", "min_topup_inr"];
+  const keys = ["seller_name", "seller_gstin", "seller_state", "seller_address", "sac_code", "invoice_prefix", "min_topup_inr"]; // suite price: Admin → Pricing (saveSuite)
   const p = Object.fromEntries(keys.map((k) => [k, String(formData.get(k) || "").trim()]));
   const { error } = await supabase.rpc("admin_set_billing", { p });
   if (error) return { error: error.message };
