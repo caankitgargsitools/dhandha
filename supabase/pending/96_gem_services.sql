@@ -153,3 +153,86 @@ grant execute on function public.service_request_new(uuid, text, text) to authen
 grant execute on function public.service_request_reply(uuid, text, boolean) to authenticated;
 grant execute on function public.service_request_update(uuid, text, text, numeric, uuid) to authenticated;
 grant execute on function public.service_request_charge(uuid, numeric) to authenticated;
+
+-- 96b (review fix, 9 Dec): a request the customer cancelled cannot be moved on (and then charged) by an admin form
+-- opened before the cancel; a charged request stays done; disabled members get no pushes; one open request per
+-- company and service even when two people press "Request" at once.
+create unique index if not exists service_requests_one_open on public.service_requests (company_id, service_code)
+  where status in ('new','in_progress','waiting_on_you');
+
+create or replace function public.service_request_new(p_company uuid, p_code text, p_note text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare t uuid; s public.service_catalog; v uuid; a record;
+begin
+  select tenant_id into t from public.companies where id = p_company;
+  if t is null or coalesce(public.tenant_role(t), '') not in ('admin','manager','bid_preparer') then raise exception 'not allowed'; end if;
+  select * into s from public.service_catalog where code = p_code and active;
+  if s.code is null then raise exception 'service not offered'; end if;
+  if exists (select 1 from public.service_requests where company_id = p_company and service_code = p_code and status in ('new','in_progress','waiting_on_you')) then
+    raise exception 'already requested';
+  end if;
+  begin
+    insert into public.service_requests (tenant_id, company_id, service_code, service_name, note, price_inr, gst, timeline)
+    values (t, p_company, s.code, s.name, nullif(left(trim(coalesce(p_note, '')), 2000), ''), s.price_inr, s.gst,
+            jsonb_build_array(jsonb_build_object('at', now(), 'by', 'customer', 'status', 'new', 'note', nullif(left(trim(coalesce(p_note, '')), 2000), ''))))
+    returning id into v;
+  exception when unique_violation then raise exception 'already requested';
+  end;
+  for a in select user_id from public.platform_admins loop
+    perform private.push_to(a.user_id, 'New service request', s.name || ' — ' || coalesce((select legal_name from public.companies where id = p_company), 'a customer'), '/admin/services', 'svc:' || v);
+  end loop;
+  return v;
+end $$;
+
+create or replace function public.service_request_update(p_id uuid, p_status text, p_note text, p_price numeric default null, p_assign uuid default null) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r public.service_requests; a record; lbl text;
+begin
+  if not public.is_platform_admin() then raise exception 'admins only'; end if;
+  select * into r from public.service_requests where id = p_id for update;
+  if r.id is null then raise exception 'not found'; end if;
+  if p_status not in ('new','in_progress','waiting_on_you','done','cancelled') then raise exception 'bad status'; end if;
+  if p_price is not null and p_price < 0 then raise exception 'bad price'; end if;
+  if r.status = 'cancelled' then raise exception 'request was cancelled — it cannot be changed'; end if;
+  if r.charged_at is not null and p_status <> 'done' then raise exception 'already charged — it stays done'; end if;
+  update public.service_requests set
+    status = p_status,
+    price_inr = case when charged_at is null then coalesce(p_price, price_inr) else price_inr end,
+    assigned_to = coalesce(p_assign, assigned_to, auth.uid()),
+    timeline = timeline || jsonb_build_object('at', now(), 'by', 'dhandha', 'status', p_status, 'note', nullif(left(trim(coalesce(p_note, '')), 2000), ''),
+                                             'price', case when p_price is not null and p_price <> r.price_inr and r.charged_at is null then p_price end),
+    updated_at = now()
+  where id = p_id;
+  lbl := case p_status when 'in_progress' then 'In progress' when 'waiting_on_you' then 'Waiting on you' when 'done' then 'Done' when 'cancelled' then 'Cancelled' else 'Received' end;
+  if p_status <> r.status or coalesce(trim(p_note), '') <> '' then
+    for a in select distinct user_id from public.tenant_members where tenant_id = r.tenant_id and role <> 'disabled' and (role in ('admin','manager') or user_id = r.created_by) loop
+      perform private.push_to(a.user_id, r.service_name || ': ' || lbl, coalesce(nullif(left(trim(coalesce(p_note, '')), 200), ''), 'Open GeM services to see it.'), '/app/services', 'svc:' || p_id);
+    end loop;
+  end if;
+  insert into public.audit_log (tenant_id, action, entity, detail) values (r.tenant_id, 'update', 'service_request', jsonb_build_object('id', p_id, 'status', p_status, 'price', p_price));
+end $$;
+
+-- customer reply / cancel: lock the row so a cancel and an admin "done" cannot cross
+create or replace function public.service_request_reply(p_id uuid, p_note text, p_cancel boolean default false) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r public.service_requests; a record;
+begin
+  select * into r from public.service_requests where id = p_id for update;
+  if r.id is null or coalesce(public.tenant_role(r.tenant_id), '') not in ('admin','manager','bid_preparer') then raise exception 'not allowed'; end if;
+  if r.status in ('done','cancelled') then raise exception 'request is closed'; end if;
+  update public.service_requests set
+    status = case when p_cancel then 'cancelled' when status = 'waiting_on_you' then 'in_progress' else status end,
+    timeline = timeline || jsonb_build_object('at', now(), 'by', 'customer', 'status', case when p_cancel then 'cancelled' when status = 'waiting_on_you' then 'in_progress' else status end, 'note', nullif(left(trim(coalesce(p_note, '')), 2000), '')),
+    updated_at = now()
+  where id = p_id;
+  for a in select user_id from public.platform_admins where user_id = coalesce(r.assigned_to, user_id) loop
+    perform private.push_to(a.user_id, case when p_cancel then 'Service request cancelled' else 'Customer replied' end, r.service_name || ': ' || left(coalesce(p_note, ''), 120), '/admin/services', 'svc:' || p_id);
+  end loop;
+end $$;
+
+revoke all on function public.service_request_new(uuid, text, text) from public, anon;
+revoke all on function public.service_request_reply(uuid, text, boolean) from public, anon;
+revoke all on function public.service_request_update(uuid, text, text, numeric, uuid) from public, anon;
+grant execute on function public.service_request_new(uuid, text, text) to authenticated;
+grant execute on function public.service_request_reply(uuid, text, boolean) to authenticated;
+grant execute on function public.service_request_update(uuid, text, text, numeric, uuid) to authenticated;
