@@ -2,6 +2,7 @@
 import { headers } from "next/headers";
 import webpush from "web-push";
 import { getContext } from "@/lib/session";
+import { cleanPhone } from "@/lib/waBot";
 
 // The public key phones subscribe with. The first time the platform admin opens this page, the key pair is made
 // here and the private half goes straight into Supabase Vault (it is never shown or stored anywhere else).
@@ -38,6 +39,25 @@ export async function dropDevice({ endpoint }) {
   const { supabase } = await getContext();
   await supabase.from("push_subscriptions").update({ revoked_at: new Date().toISOString() }).eq("endpoint", endpoint);
   return { ok: true };
+}
+
+// Dhandha on WhatsApp: my mobile number (profiles.phone) and the morning summary choice
+export async function saveWaBotMe({ phone, morning }) {
+  const { supabase, tenant } = await getContext();
+  const typed = String(phone || "").trim();
+  const clean = typed ? cleanPhone(typed) : "";
+  if (typed && !clean) return { error: "Type a 10-digit Indian mobile number." };
+  const { data, error } = await supabase.rpc("wa_bot_me_save", { p_tenant: tenant.id, p_phone: clean, p_morning: !!morning });
+  if (error) return { error: /does not exist|Could not find/.test(error.message) ? "Dhandha on WhatsApp is being switched on — try again shortly." : error.message.replace(/^.*?ERROR:\s*/, "") };
+  return { ok: true, phone: data?.phone || "", morning: !!data?.morning };
+}
+
+// the workspace admin turns the WhatsApp bot on or off
+export async function setWaBot({ on }) {
+  const { supabase, tenant } = await getContext();
+  const { data, error } = await supabase.rpc("wa_bot_set", { p_tenant: tenant.id, p_on: !!on });
+  if (error) return { error: /does not exist|Could not find/.test(error.message) ? "Dhandha on WhatsApp is being switched on — try again shortly." : error.message.replace(/^.*?ERROR:\s*/, "") };
+  return { ok: true, on: !!data };
 }
 
 export async function testPush() {

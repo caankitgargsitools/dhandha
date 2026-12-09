@@ -17,16 +17,18 @@ export default async function Inbox({ searchParams }) {
   const { supabase, tenant, user, role, company } = await getContext();
   const all = ["admin", "manager"].includes(role);
   const f = TABS.some(([k]) => k === sp?.f) ? sp.f : all ? "all" : "mine";
-  let q = supabase.from("wa_threads").select("id, phone, name, assigned_to, status, unread, last_in_at, last_at, last_text, lead_id, leads(name, contact_person)")
+  // "*" so bot_user (team members talking to Dhandha on WhatsApp, SQL 95) can be left out below
+  let q = supabase.from("wa_threads").select("*, leads(name, contact_person)")
     .eq("tenant_id", tenant.id).order("last_at", { ascending: false }).limit(100);
   q = f === "closed" ? q.eq("status", "closed") : q.eq("status", "open");
   if (f === "mine") q = q.eq("assigned_to", user.id);
   if (f === "unassigned") q = q.is("assigned_to", null);
-  const [{ data: threads, error }, { data: members }, { data: s }] = await Promise.all([
+  const [{ data: allThreads, error }, { data: members }, { data: s }] = await Promise.all([
     q,
     supabase.from("tenant_members").select("user_id, role, profiles(full_name, email)").eq("tenant_id", tenant.id).neq("role", "disabled"),
     supabase.from("outreach_settings").select("wa_connected_at, wa_hook_token, wa_app_secret").eq("tenant_id", tenant.id).maybeSingle(),
   ]);
+  const threads = (allThreads || []).filter((t) => !t.bot_user);
   const { data: replies } = sp?.t ? await supabase.from("saved_replies").select("id, title, shortcut, body, uses, archived").eq("tenant_id", tenant.id).eq("archived", false) : { data: [] };
   const open = sp?.t ? (threads || []).find((t) => t.id === sp.t) || (await supabase.from("wa_threads").select("*, leads(name, contact_person)").eq("id", sp.t).maybeSingle()).data : null;
   const { data: messages } = open ? await supabase.from("wa_messages").select("id, direction, body, status, error, auto, created_at").eq("thread_id", open.id).order("id").limit(300) : { data: [] };
