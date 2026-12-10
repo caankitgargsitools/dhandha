@@ -33,7 +33,7 @@ export default async function EmailLeads() {
             <li>Press <strong>Save</strong>, choose <strong>setup</strong> in the function list and press <strong>Run</strong>. Allow access when Google asks (the script runs in your own Google account).</li>
             <li>Done — every 5 minutes new inbox emails come here and get the label “Dhandha” in Gmail.</li>
           </ol>
-          <p className="tiny faint" style={{ margin: 0 }}>Only the Primary inbox of the last 2 days is read; each email is sent once. Leads show under “Website” in Results by source. Outlook or other mail: send the same JSON from any tool that can call a web address.</p>
+          <p className="tiny faint" style={{ margin: 0 }}>Only the Primary inbox (plus IndiaMART, JustDial and TradeIndia mail) of the last 2 days is read; each email is sent once. Portal enquiries become the buyer&apos;s lead — see <Link href="/app/leads/indiamart">IndiaMART, JustDial & TradeIndia</Link>. Other email leads show under “Website” in Results by source. Outlook or other mail: send the same JSON from any tool that can call a web address.</p>
         </div>
       </div>
       <div className="panel flush table-wrap">

@@ -6,7 +6,7 @@ import { winChance } from "@/lib/winChance";
 import Icon from "@/components/Icon";
 import FormState from "../FormState";
 import OwnerSelect from "@/components/OwnerSelect";
-import { SOURCES, LEAD_STATUS, telLink, waLink, fillTemplate, DEFAULT_TEMPLATE } from "@/lib/leads";
+import { SOURCES, sourceLabel, LEAD_STATUS, telLink, waLink, fillTemplate, DEFAULT_TEMPLATE } from "@/lib/leads";
 import { addLead, importLeads, saveIdeal } from "./actions";
 
 const TABS = [["all", "All"], ["mine", "Mine"], ["due", "Follow-ups due"], ["new", "Not contacted"], ["hot", "Hot (70+)"], ["closed", "Converted / closed"]];
@@ -115,7 +115,7 @@ export default async function Leads({ searchParams }) {
                   return (
                     <tr key={l.id}>
                       <td><ScoreRing score={l.score || 0} size={40} /></td>
-                      <td><Link href={`/app/leads/${l.id}`}><strong>{l.name}</strong></Link><div className="tiny faint">{[l.industry, l.city].filter(Boolean).join(" · ")}</div><div className="tiny faint">{SOURCES[l.source]}{(() => { const c = winChance(l, winRows || []); return c.p !== null ? <> · <span title={`Chance to close, learned from ${c.closed} won / lost deals`}>{c.p}% to close</span></> : null; })()}</div></td>
+                      <td><Link href={`/app/leads/${l.id}`}><strong>{l.name}</strong></Link><div className="tiny faint">{[l.industry, l.city].filter(Boolean).join(" · ")}</div><div className="tiny faint">{sourceLabel(l)}{(() => { const c = winChance(l, winRows || []); return c.p !== null ? <> · <span title={`Chance to close, learned from ${c.closed} won / lost deals`}>{c.p}% to close</span></> : null; })()}</div></td>
                       <td className="small">{l.contact_person}
                         <div className="row tiny" style={{ gap: 10, marginTop: 2 }}>
                           {tel && <a href={tel} className="row" style={{ gap: 4 }}><Icon name="phone" size={12} />{l.phone}</a>}
