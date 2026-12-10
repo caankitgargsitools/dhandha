@@ -7,7 +7,7 @@ import Icon from "@/components/Icon";
 import FormState from "../../FormState";
 import OwnerSelect from "@/components/OwnerSelect";
 import { Timeline, LogActivity } from "@/components/CrmTimeline";
-import { SOURCES, LEAD_STATUS, STAGES, telLink, waLink, fillTemplate, DEFAULT_TEMPLATE } from "@/lib/leads";
+import { sourceLabel, LEAD_STATUS, STAGES, telLink, waLink, fillTemplate, DEFAULT_TEMPLATE } from "@/lib/leads";
 import { updateLead, createDealFromLead } from "../actions";
 import { sendOne, enrollOne } from "../../outreach/actions";
 import BookMeeting from "@/components/BookMeeting";
@@ -60,7 +60,7 @@ export default async function LeadDetail({ params }) {
             <p>{[l.contact_person, l.industry, [l.city, l.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</p>
             <div className="row tiny" style={{ gap: 8, marginTop: 6 }}>
               <span className={`chip ${LEAD_STATUS[l.status][0]}`}>{LEAD_STATUS[l.status][1]}</span>
-              <span className="chip mute plain">{SOURCES[l.source]}</span>
+              <span className="chip mute plain">{sourceLabel(l)}</span>
               <span className="faint">Owner: {l.owner_id ? name(l.owner_id) : "Unassigned"} · added {fmtDate(l.created_at)}</span>
               {d !== null && <span className={`chip ${d < 0 ? "bad" : d === 0 ? "warn" : "mute"}`}>Follow up {d < 0 ? `${-d} d late` : d === 0 ? "today" : fmtDate(l.next_follow_up_at)}</span>}
             </div>
