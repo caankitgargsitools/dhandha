@@ -2,22 +2,24 @@ import Link from "next/link";
 import { getContext } from "@/lib/session";
 import Icon from "@/components/Icon";
 
-// Source new business: two ways in — tenders, and generating leads.
+// Source new business: tenders, GeM services done for you, and generating leads.
 export default async function Source() {
   const { supabase, company } = await getContext();
   // start of tomorrow, India time: a follow-up before it is due
   const ist = new Date(Date.now() + 330 * 60000);
   const tomorrow = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1) - 330 * 60000).toISOString();
-  const [{ data: matches }, { count: leadCount }, { count: due }] = await Promise.all([
+  const [{ data: matches }, { count: leadCount }, { count: due }, { count: svcOpen }] = await Promise.all([
     supabase.from("tender_matches").select("eligible, pending, status, unfit, ai_fit, tenders!inner(due_at)").eq("company_id", company.id).gt("tenders.due_at", new Date().toISOString()),
     supabase.from("leads").select("id", { count: "exact", head: true }).eq("company_id", company.id),
     supabase.from("leads").select("id", { count: "exact", head: true }).eq("company_id", company.id).not("status", "in", "(converted,junk,not_interested)").lt("next_follow_up_at", tomorrow),
+    supabase.from("service_requests").select("id", { count: "exact", head: true }).eq("company_id", company.id).in("status", ["new", "in_progress", "waiting_on_you"]),
   ]);
   // same as the Tenders page: matches that no longer fit, or the AI check said are not your work, are hidden unless acted on
   const hidden = (m) => ["new", "skipped"].includes(m.status) && (m.unfit || m.ai_fit === "no");
   const open = (matches || []).filter((m) => m.eligible && !hidden(m) && !["skipped", "lost", "won"].includes(m.status));
   const cards = [
     { href: "/app/tenders", icon: "tender", title: "Tenders", text: "Government tenders from CPPP, GeM and state portals that fit what you do, scored against your Vault, prepared with the assistant.", status: `${open.length} worth bidding${open.some((m) => m.pending) ? ` · ${open.filter((m) => m.pending).length} need answers` : ""}`, ok: open.length > 0 },
+    { href: "/app/services", icon: "briefcase", title: "GeM services", text: "Let Dhandha's team do the GeM work: seller registration, catalogue upload, brand approval, vendor assessment, OEM panel and bid help.", status: svcOpen ? `${svcOpen} request${svcOpen === 1 ? "" : "s"} in hand` : "Done for you", ok: true },
     { href: "/app/leads/generate", icon: "leads", title: "Generate leads", text: "Google Maps, Apollo, bought data, tender winners, new companies, Facebook & Instagram, LinkedIn and your own lists — all into one scored list.", status: `${leadCount || 0} leads${due ? ` · ${due} follow-ups due` : ""}`, ok: !due },
   ];
   return (
