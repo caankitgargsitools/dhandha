@@ -3,6 +3,7 @@
 import { chromium } from "playwright";
 import { GEPNIC, GEM } from "./sources.js";
 import { crawlGepnic } from "./adapters/gepnic.js";
+import { crawlNicLatest } from "./adapters/nicApi.js";
 import { crawlGem } from "./adapters/gem.js";
 import { crawlNprocure, NPROCURE } from "./adapters/nprocure.js";
 import { crawlBihar, BIHAR } from "./adapters/biharEproc.js";
@@ -39,6 +40,9 @@ function plan() {
   const sites = rotate(GEPNIC.filter((s) => !s.skip && pick(s.portal)), Math.floor(Date.now() / (8 * 3600000)));
   const steps = [], winners = [];
   for (const site of sites) {
+    // NIC's new site (late Nov 2026): the old pages only say "session expired", so the crawl reads the free latest list;
+    // the full lists come through the captcha session (docs.js). NIC_OLD=1 brings the old reader back.
+    if (env.NIC_OLD !== "1") { steps.push({ name: `${site.portal} · latest`, run: (p) => crawlNicLatest(p.browser, site).then(async ({ tenders }) => ({ items: tenders.length, note: tenders.length ? summary(await sendTenders(site.portal, tenders, env)) : "no tenders in the latest list" })) }); continue; }
     steps.push({ name: `${site.portal} · tenders`, run: async (p) => crawlGepnic(p.browser, site, { maxDetails, log, progress: p.update, wanted: await detailWanted(site.portal) }).then(async (rows) => ({ items: rows.length, note: rows.length ? summary(await sendTenders(site.portal, rows, env)) : "no tenders found — check the site or adapter" })) });
     if (results) winners.push({ name: `${site.portal} · winners`, run: (p) => crawlGepnicResults(p.browser, site, { maxPages: Math.min(maxPages, 10), maxAwards, log, progress: p.update, captcha }).then(async (rows) => ({ items: rows.length, note: rows.length ? summary(await sendAwards(`Results: ${site.portal}`, rows, env)) : "no results found — check the site or adapter" })) });
   }

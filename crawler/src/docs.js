@@ -11,7 +11,8 @@ import { parseDetail, parseTitleCell, gotoPublic } from "./adapters/gepnic.js";
 import { unzip } from "./unzip.js";
 import { pdfLinks } from "./pdfLinks.js";
 import { readResults, RESULTS_LIST } from "./adapters/gepnicResults.js";
-import { sendAwards } from "./ingest.js";
+import { sendAwards, sendTenders } from "./ingest.js";
+import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall } from "./adapters/nicApi.js";
 
 const env = process.env;
 for (const k of ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "INGEST_KEY"]) if (!env[k]) { console.error(`Missing ${k}`); process.exit(1); }
@@ -72,21 +73,26 @@ const sessionChannel = (portal) => ({
 // Show the captcha picture to a person and wait for the answer; fill it and press the visible button.
 // A person waits on their own fetch for up to 9 minutes; background fetches (prefetch, study) give up after 2, so one
 // unanswered captcha does not hold the single worker — and every other waiting job — for long.
+// The picture on the page goes to a person; returns what they typed (throws if nobody types it in time).
+async function askPerson(page, img, channel, label, waitMs, attempt) {
+  const png = await img.screenshot({ type: "png" });
+  const seq = await channel.post(attempt === 1 ? `${label}; waiting for it to be typed` : `${label} — the portal did not accept that; a new picture is waiting`, `data:image/png;base64,${png.toString("base64")}`);
+  const until = Date.now() + waitMs;
+  while (Date.now() < until) {
+    beat = Date.now(); // waiting on a person is not a stall
+    await sleep(Date.now() - (until - waitMs) < 60000 ? 1000 : 3000); // within a second at first, then every 3 s
+    const s = await channel.poll();
+    if (s.stop) throw new Error("stopped");
+    if (s.answer && s.seq === seq) return s.answer;
+  }
+  throw new Error("Nobody typed the captcha in time");
+}
+
 async function captchaFromPerson(page, job, channel = jobChannel(job), label = "The portal asked for a captcha", waitMs = job?.auto ? 2 * 60000 : 9 * 60000, { attempts = 3, beforeSubmit = null } = {}) {
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const img = await visible(page, CAPTCHA_IMG), input = await visible(page, CAPTCHA_INPUT);
     if (!img || !input) return true;
-    const png = await img.screenshot({ type: "png" });
-    const seq = await channel.post(attempt === 1 ? `${label}; waiting for it to be typed` : `${label} — the portal did not accept that; a new picture is waiting`, `data:image/png;base64,${png.toString("base64")}`);
-    const until = Date.now() + waitMs;
-    let answer = null;
-    while (Date.now() < until) {
-      await sleep(Date.now() - (until - waitMs) < 60000 ? 1000 : 3000); // within a second at first, then every 3 s
-      const s = await channel.poll();
-      if (s.stop) throw new Error("stopped");
-      if (s.answer && s.seq === seq) { answer = s.answer; break; }
-    }
-    if (!answer) throw new Error("Nobody typed the captcha in time");
+    const answer = await askPerson(page, img, channel, label, waitMs, attempt);
     await input.fill(answer);
     if (beforeSubmit) await beforeSubmit(page).catch(() => {});
     const btn = await input.evaluateHandle((el) => {
@@ -301,6 +307,14 @@ async function openSession(browser, req) {
   let asked = false;
   try {
     log(`session ${portal}`);
+    if (env.NIC_OLD !== "1") {
+      // NIC's new site: the session's job is the full tender list, which asks for a captcha
+      const n = await readFullList(s, site, ch, say);
+      await rpc("session_update", { p_portal: portal, p_state: "live", p_step: `Live — ${n} tender${n === 1 ? "" : "s"} read from the full list` });
+      s.live = true;
+      await saveCookies(portal, s);
+      return;
+    }
     if (req.tender_ref && await openTender(s.page, site, { tender_ref: req.tender_ref, authority: req.authority }, say)) {
       if (await hasCaptcha(s.page)) { await captchaFromPerson(s.page, null, ch); asked = true; }
       // the documents usually ask for the captcha: click the first one (the file itself is not kept)
@@ -327,6 +341,100 @@ async function openSession(browser, req) {
     await rpc("session_update", { p_portal: portal, p_state: "failed", p_error: e.message === "stopped" ? "Stopped." : e.message.split("\n")[0] }).catch(() => {});
     await dropSession(portal);
     return;
+  }
+}
+
+// ---- NIC's new site (late Nov 2026) ----
+// Free: every portal's latest 10 tenders, every 20 minutes (the list moves through the day).
+let lastLatest = 0;
+async function nicLatestPass(browser) {
+  if (env.NIC_LATEST === "0" || Date.now() - lastLatest < 20 * 60000) return false;
+  lastLatest = Date.now();
+  let total = 0, failed = 0;
+  for (const site of GEPNIC) {
+    if (site.skip) continue;
+    beat = Date.now();
+    try {
+      const { tenders } = await crawlNicLatest(browser, site, { timeout: 20000 });
+      if (tenders.length) await sendTenders(site.portal, tenders);
+      total += tenders.length;
+    } catch (e) { failed++; log(`latest ${site.portal}: ${e.message.split("\n")[0]}`); }
+  }
+  log(`NIC latest lists: ${total} tender(s), ${failed} portal(s) failed`);
+  return true;
+}
+
+// Captcha session: "Tenders by Organisation" asks a captcha; a person types it, then every organisation's tenders are
+// read from the site's own data calls (watched, not guessed) and sent to Dhandha. Raw answers are kept as samples
+// (nic_sample, a few a day) so the reader can be tuned to fields not seen before. At most 4 pictures a portal.
+async function captchaPicture(page) {
+  const img = await visible(page, CAPTCHA_IMG);
+  if (img) return img;
+  // the new site draws the picture from /captcha/generate (a blob or data URL): the image next to the box
+  const near = page.locator("input[name=captcha]").locator("xpath=ancestor::*[.//img][1]").locator("img").first();
+  return (await near.count()) ? near : page.locator("input[name=captcha]").locator("xpath=..");
+}
+async function readFullList(s, site, ch, say) {
+  const page = s.page, portal = site.portal, origin = nicOrigin(site);
+  const calls = [];
+  const onResponse = async (r) => {
+    if (!isListCall(r.url())) return;
+    const body = await r.json().catch(() => null);
+    if (body) calls.push({ url: r.url(), post: r.request().postData() || "", body });
+  };
+  page.on("response", onResponse);
+  const sample = (kind, body) => rpc("nic_sample", { p_portal: portal, p_kind: kind, p_body: body }).catch(() => {});
+  const rows = new Map();
+  const take = (from, org) => { for (const c of from) for (const it of tenderObjects(c.body)) { const t = nicTender(site, it, { org }); if (t) rows.set(t.tender_ref, t); } };
+  const waitCall = async (since, ms = 20000) => { const until = Date.now() + ms; while (Date.now() < until && calls.length === since) await sleep(400); return calls.length > since; };
+  try {
+    await say("Opening Tenders by Organisation");
+    await page.goto(`${origin}/#/TendersByOrganisation`, { timeout: 60000, waitUntil: "domcontentloaded" });
+    await page.waitForSelector("input[name=captcha]", { state: "visible", timeout: 45000 });
+    let ok = false;
+    for (let attempt = 1; attempt <= 4 && !ok; attempt++) {
+      const answer = await askPerson(page, await captchaPicture(page), ch, `${portal}: Tenders by Organisation asks for a captcha`, 9 * 60000, attempt);
+      const before = calls.length;
+      await page.fill("input[name=captcha]", answer);
+      const btn = page.locator("button[name=btn_Search], button:has-text('Search')").first();
+      await btn.click({ timeout: 10000 }).catch(() => page.press("input[name=captcha]", "Enter"));
+      ok = await waitCall(before) && orgObjects(calls[calls.length - 1].body).length + tenderObjects(calls[calls.length - 1].body).length > 0;
+      if (!ok) { await sample("search_refused", { calls: calls.slice(before).map((c) => ({ url: c.url, post: c.post, body: c.body })) }); await sleep(1500); }
+    }
+    if (!ok) throw new Error("The portal did not accept the captcha");
+    const first = calls[calls.length - 1];
+    await sample("org_list", { url: first.url, post: first.post, body: first.body });
+    take([first]);
+    const orgs = orgObjects(first.body);
+    await say(`Live — reading ${orgs.length} organisation${orgs.length === 1 ? "" : "s"}`);
+    // each organisation's count is a link on the page; click it, collect its list, go back
+    const until = Date.now() + 15 * 60000;
+    let opened = 0;
+    for (let i = 0; i < orgs.length && Date.now() < until; i++) {
+      beat = Date.now();
+      const rowsWithLink = page.locator("table tbody tr:has(a)");
+      if (await rowsWithLink.count() <= i) break;
+      const before = calls.length;
+      await rowsWithLink.nth(i).locator("a").last().click({ timeout: 10000 }).catch(() => {});
+      if (!(await waitCall(before, 15000))) continue;
+      const got = calls.slice(before);
+      if (opened++ < 2) await sample("org_tenders", { org: orgs[i], calls: got.map((c) => ({ url: c.url, post: c.post, body: c.body })) });
+      const org = Object.entries(orgs[i]).find(([k]) => /org.*name|organisation/i.test(k))?.[1];
+      take(got, org);
+      if (i % 10 === 9) await say(`Live — ${rows.size} tenders from ${i + 1} of ${orgs.length} organisations`);
+      // back to the organisation list (the site keeps it while the session lasts); a new captcha there ends the round
+      const back = page.locator("button:has-text('Back'), a:has-text('Back')").first();
+      if (await back.count()) await back.click({ timeout: 10000 }).catch(() => {}); else await page.goBack({ timeout: 20000 }).catch(() => {});
+      await sleep(1500);
+      if (await page.locator("input[name=captcha]").isVisible().catch(() => false) && !(await page.locator("table tbody tr:has(a)").count())) break;
+    }
+    const list = [...rows.values()];
+    if (list.length) await sendTenders(portal, list);
+    log(`full list ${portal}: ${list.length} tender(s) from ${orgs.length} organisation(s)`);
+    return list.length;
+  } finally {
+    page.off("response", onResponse);
+    s.last = Date.now();
   }
 }
 
@@ -630,6 +738,7 @@ try {
         lastWinners = Date.now();
         if (ran) { winnersJobNext = true; continue; }
       }
+      if (!between && await nicLatestPass(browser)) continue;
       // jobs people wait for come first; otherwise stay on the portal whose session is already open
       const job = await rpc("doc_job_claim", { p_runner: RUNNER, p_portal: lastPortal });
       errors = 0;
