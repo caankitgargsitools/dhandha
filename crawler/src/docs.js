@@ -470,6 +470,7 @@ const winnersTried = new Map(); // portal -> India date the winners step last ra
 // The queue lives in memory and the worker restarts (hourly image update), so during the morning session hours
 // (09:30–13:00 IST, when the admin is at the captcha desk) every live portal not yet tried today goes back on it.
 function refillWinners() {
+  if (env.NIC_OLD !== "1") return; // NIC's new site has no old results pages ("session expired"); winners come back with its new reader
   const ist = new Date(Date.now() + 330 * 60000), mins = ist.getUTCHours() * 60 + ist.getUTCMinutes(), today = ist.toISOString().slice(0, 10);
   if (mins < 570 || mins > 780) return;
   // every GePNIC portal, not only the pages open now: one with no saved session is skipped (and marked tried) in winnersPass
