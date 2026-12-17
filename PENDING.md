@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 16 Dec 2026 (09:23 IST).
+Last checked: 17 Dec 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -77,6 +77,7 @@ Old item numbers (#) are kept in brackets so earlier messages still make sense.
 | 52 | **Pricing of Dhandha** — set plans and credits against competitors (notes in CLAUDE.md "Competitors"); suggestion: free tier + ~₹999/mo or ₹9,999/yr all-in + credits | Both | Built and working | Built 9 Dec (PR #245: yearly prices, free tier with monthly credits, suite price at Admin → Pricing) — waits for your approval of its database change; then you type the prices |
 
 ## Claude is fixing
+- **17 Dec check:** NIC 3,522 new tenders in 24 h (latest lists); GeM 1,237. The rebuilt crawler image reached the server on 16 Dec — no old NIC winners pages since (last 16 Dec 04:17 UTC). Still no captcha session since the new reader (NIC buyers show as the portal). #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 50 new leads; 1 document fetch (NIC documents not built yet); no cron failures.
 - **16 Dec check:** NIC tenders 7,685 (3,361 in 24 h, latest lists only); GeM 1,474. Found the 14 Dec crawler update never reached the server: its image build crashed on GitHub's build machine (arm64 emulation, apt segfault) — re-ran it; the old winners pages stop once it lands. Still no captcha session since the new reader (NIC buyers show as the portal). #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 50 new leads; 5 document fetches; no cron failures.
 - **15 Dec check:** NIC tenders up to 4,324 (2,983 in the last 24 h, latest lists only); GeM 2,043. The old NIC winners pages no longer run (none since 14 Dec morning). Still no captcha session since the new reader, so NIC tenders show the portal as buyer. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 50 new leads; 6 document fetches; no cron failures. Next: documents from the new NIC site.
 - **14 Dec check:** NIC latest lists keep coming — 1,341 NIC tenders so far (349 in the last 24 h); GeM 215 (Sunday). Still no captcha session since the new reader, so the full lists (with buyer names) have not run — every NIC tender shows the portal as buyer until then. Turned off the old NIC "tender winners" pages, which only answered "session expired" every morning. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 49 new leads; no cron failures. Next: documents from the new NIC site.
