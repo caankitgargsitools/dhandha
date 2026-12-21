@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 20 Dec 2026 (09:23 IST).
+Last checked: 21 Dec 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -77,6 +77,7 @@ Old item numbers (#) are kept in brackets so earlier messages still make sense.
 | 52 | **Pricing of Dhandha** — set plans and credits against competitors (notes in CLAUDE.md "Competitors"); suggestion: free tier + ~₹999/mo or ₹9,999/yr all-in + credits | Both | Built and working | Built 9 Dec (PR #245: yearly prices, free tier with monthly credits, suite price at Admin → Pricing) — waits for your approval of its database change; then you type the prices |
 
 ## Claude is fixing
+- **21 Dec check:** quiet weekend — NIC 293 and GeM 12 new tenders in 24 h; the crawler ran normally (GeM re-read ~1,500 bids each run, none new; NIC lists every 20 min). No captcha session since 16 Dec, so NIC buyer names still show as the portal. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 47 new leads; 2 document fetches; no cron failures.
 - **20 Dec check:** NIC 2,662 new tenders in 24 h (latest lists); GeM 1,622. No captcha session since 16 Dec, so NIC buyer names still show as the portal. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 49 new leads; 6 document fetches; no cron failures.
 - **19 Dec check:** NIC 3,654 new tenders in 24 h (latest lists); GeM 1,761. No captcha session since 16 Dec, so NIC buyer names still show as the portal. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 49 new leads; 5 document fetches; no cron failures.
 - **18 Dec check:** NIC 3,405 new tenders in 24 h (latest lists); GeM 1,656. No captcha session since 16 Dec, so the NIC full lists (buyer names) have still not run. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 50 new leads; 7 document fetches; no cron failures.
