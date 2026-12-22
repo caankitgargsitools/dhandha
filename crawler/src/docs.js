@@ -346,21 +346,28 @@ async function openSession(browser, req) {
 
 // ---- NIC's new site (late Nov 2026) ----
 // Free: every portal's latest 10 tenders, every 20 minutes (the list moves through the day).
+// Each tender's details (buyer, full title, value, EMD — free, no captcha) are read too, plus up to NIC_DETAIL_MORE
+// (default 30) older open tenders per portal that still show the portal as buyer (RPC nic_unenriched).
 let lastLatest = 0;
+const nicKnown = new Set();
 async function nicLatestPass(browser) {
   if (env.NIC_LATEST === "0" || Date.now() - lastLatest < 20 * 60000) return false;
   lastLatest = Date.now();
-  let total = 0, failed = 0;
+  let total = 0, detailed = 0, failed = 0;
+  const more = Number(env.NIC_DETAIL_MORE ?? 30);
+  if (nicKnown.size > 50000) nicKnown.clear();
   for (const site of GEPNIC) {
     if (site.skip) continue;
     beat = Date.now();
     try {
-      const { tenders } = await crawlNicLatest(browser, site, { timeout: 20000 });
-      if (tenders.length) await sendTenders(site.portal, tenders);
-      total += tenders.length;
+      const older = more > 0 ? ((await rpc("nic_unenriched", { p_portal: site.portal, p_limit: more }).catch(() => [])) || []).map((x) => x.tender_ref || x) : [];
+      const { tenders } = await crawlNicLatest(browser, site, { timeout: 20000, known: nicKnown, more: older });
+      const rows = tenders.map(({ docs, ...t }) => t);
+      if (rows.length) await sendTenders(site.portal, rows);
+      total += rows.length; detailed += rows.filter((t) => t.detail).length;
     } catch (e) { failed++; log(`latest ${site.portal}: ${e.message.split("\n")[0]}`); }
   }
-  log(`NIC latest lists: ${total} tender(s), ${failed} portal(s) failed`);
+  log(`NIC latest lists: ${total} tender(s), ${detailed} with details, ${failed} portal(s) failed`);
   return true;
 }
 

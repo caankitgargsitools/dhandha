@@ -6,7 +6,7 @@
 //   Read every 20 minutes by the document worker (nicLatestPass in docs.js), so the latest list is caught as it moves.
 // - Full lists ("Tenders by Organisation") ask for a captcha: read in the admin's morning captcha session, where a
 //   person types it (docs.js openSession → readFullList). Nothing here reads or solves a captcha.
-import { parseIstDate, industryPack, stateFrom } from "../classify.js";
+import { parseIstDate, industryPack, stateFrom, rupees } from "../classify.js";
 
 export const API = "/nggepnic_home_service";
 export const nicOrigin = (site) => new URL(site.base).origin;
@@ -89,10 +89,83 @@ export async function fetchLatest(request, site, { timeout = 30000 } = {}) {
   return { tenders: mapLatest(site, json), corrigenda: json?.latestCorregendum?.latestCorregendumList?.length || 0 };
 }
 
-// One portal's latest list in a fresh browser context (closed afterwards).
-export async function crawlNicLatest(browser, site, opts) {
+// One portal's latest list in a fresh browser context (closed afterwards), each tender with its details
+// (buyer, full title, value, EMD) unless opts.details is false. opts.more = extra refs (older tenders still
+// without a buyer) to read details for in the same visit.
+export async function crawlNicLatest(browser, site, opts = {}) {
   const ctx = await browser.newContext({ locale: "en-IN" });
-  try { return await fetchLatest(ctx.request, site, opts); } finally { await ctx.close().catch(() => {}); }
+  try {
+    const res = await fetchLatest(ctx.request, site, opts);
+    if (opts.details === false) return res;
+    const tenders = await withDetails(ctx.request, site, res.tenders, opts);
+    const older = (opts.more || []).map((ref) => ({ tender_ref: ref }));
+    const filled = (await withDetails(ctx.request, site, older, opts)).filter((t) => t.detail);
+    return { ...res, tenders: [...tenders, ...filled] };
+  } finally { await ctx.close().catch(() => {}); }
+}
+
+// ---- Tender details (free, no captcha; probe 121, 22 Dec) ----
+// POST home/tender-details {workItemId: <id>} → {tenderDetails, tenderOtherInfo}: the buyer (orgChain), the full
+// work description, value, EMD, fee, location, dates and the list of documents (each with a docCode). The site's own
+// detail page sends exactly this. Documents themselves need a captcha per download (download/document/validate).
+export function nicDetail(site, json) {
+  const d = json?.tenderDetails, o = json?.tenderOtherInfo;
+  if (!d?.id) return null;
+  const w = o?.tenderWorkItemDetails || {}, dates = o?.tenderCriticalDates || {};
+  const fee = o?.tenderFeeDetails || {}, emd = o?.emdfeeDetails || {};
+  const desc = untrim(w.workDescription), short = untrim(d.tenderTitle || w.tenderTitle);
+  const title = desc.length > short.length ? desc : short || desc;
+  const row = nicTender(site, { id: d.id, title, referenceNo: d.tenderRefNo, tenderId: d.tenderId }, { org: d.orgChain });
+  if (!row) return null;
+  const docs = [...(o?.nitDocuments || []), ...(o?.workItemDocuments || [])]
+    .filter((x) => x?.docCode && x?.documentName)
+    .map((x) => ({ name: clean(x.documentName), code: x.docCode, type: clean(x.documentType || x.description), kb: Number(x.docSize) || null, zip: clean(x.zipDocumentName) || null }));
+  const lines = [
+    w.productCategory && `Category: ${clean(w.productCategory)}${o?.tenderBasicDetails?.tenderType ? ` · ${clean(o.tenderBasicDetails.tenderType)}` : ""}`,
+    w.location && `Location: ${clean(w.location)}${w.pincode ? ` ${w.pincode}` : ""}`,
+    w.periodOfWork && w.periodOfWork !== "NA" && `Period of work: ${clean(w.periodOfWork)} days`,
+    w.bidValidity && `Bid validity: ${w.bidValidity} days`,
+    w.preQualDetails && !/^na$/i.test(clean(w.preQualDetails)) && `Pre-qualification: ${clean(w.preQualDetails)}`,
+    emd.emdExemptionAllowed && `EMD exemption allowed: ${emd.emdExemptionAllowed}`,
+    docs.length && `Documents: ${docs.map((x) => x.name).join(", ")}`,
+  ].filter(Boolean);
+  return {
+    ...row,
+    value_inr: w.showTenderValue === "false" ? null : rupees(w.tenderValue),
+    emd_inr: rupees(emd.emdAmount),
+    fee_inr: rupees(fee.totalTenderFee ?? fee.tenderFee),
+    category: clean(w.productCategory) || null,
+    district: clean(w.location) || null,
+    published_on: parseIstDate(dates.publishDate || o?.tenderBasicDetails?.publishDate)?.slice(0, 10) || row.published_on,
+    prebid_on: parseIstDate(dates.preBidMeetingDate || w.preBidMeetingDate)?.slice(0, 10) || null,
+    due_at: parseIstDate(dates.bidSubEndDate) || row.due_at,
+    opening_at: parseIstDate(dates.bidOpeningDate) || row.opening_at,
+    summary: lines.join("\n") || null,
+    detail: true, // tells ingest_tenders this row carries the buyer and full title (first fill is not a corrigendum)
+    docs,
+  };
+}
+
+const json = { "content-type": "application/json", accept: "application/json, text/plain, */*" };
+export async function fetchDetail(request, site, id, { timeout = 20000 } = {}) {
+  const r = await request.post(`${nicOrigin(site)}${API}/home/tender-details`, {
+    data: { workItemId: String(id).replace(/^nic:/, "") }, timeout, headers: { ...json, referer: `${nicOrigin(site)}/` },
+  });
+  if (!r.ok()) throw new Error(`tender details ${r.status()}`);
+  return nicDetail(site, await r.json());
+}
+
+// Replaces latest-list rows (cut title, no buyer) with their details; a failed detail keeps the plain row.
+// `known` (a Set of refs) skips tenders already read in this process.
+export async function withDetails(request, site, rows, { known = new Set(), pause = 300 } = {}) {
+  const out = [];
+  for (const t of rows) {
+    if (known.has(t.tender_ref)) { out.push(t); continue; }
+    try { const d = await fetchDetail(request, site, t.tender_ref); out.push(d || t); if (d) known.add(t.tender_ref); }
+    catch { out.push(t); }
+    if (pause) await new Promise((r) => setTimeout(r, pause));
+  }
+  return out;
 }
 
 // Is this response one of the full-list data calls ("Tenders by Organisation")?
