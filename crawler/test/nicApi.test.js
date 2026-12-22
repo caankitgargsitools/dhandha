@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mapLatest, nicTender, tenderObjects, orgObjects, isListCall, nicRef } from "../src/adapters/nicApi.js";
+import { mapLatest, nicTender, tenderObjects, orgObjects, isListCall, nicRef, nicDetail, withDetails } from "../src/adapters/nicApi.js";
 
 const hry = { portal: "Haryana e-Procurement", state: "Haryana", base: "https://etenders.hry.nic.in/nicgep/app" };
 const cppp = { portal: "CPPP Central e-Tenders", state: null, base: "https://etenders.gov.in/eprocure/app" };
@@ -51,4 +51,55 @@ test("only the full-list data calls are watched", () => {
   assert.ok(isListCall("https://etenders.gov.in/nggepnic_home_service/rightmenu/tender-list-by-organisation"));
   assert.ok(!isListCall("https://etenders.gov.in/nggepnic_home_service/captcha/generate"));
   assert.ok(!isListCall("https://etenders.gov.in/app.js"));
+});
+
+// real answer of home/tender-details {workItemId} (probe 121, 22 Dec), shortened
+const detail = {
+  tenderDetails: { id: "TheyW21SSaWh17V8-BaIQg", tenderId: "2026_HRY_567156_1", tenderRefNo: "202603B3B99F A10F 41CB 9B23 3D8AFD29C1ED596PUH", tenderTitle: "Babain and Ram Saran Majra ...", orgChain: "Haryana Government||Engineer- in- Chief PHED Panchkula||Kaithal Circle||Kurukshetra PHED" },
+  tenderOtherInfo: {
+    tenderBasicDetails: { tenderType: "Open Tender", publishDate: "22-Dec-2026 06:30 PM" },
+    tenderFeeDetails: { tenderFee: "1,000", processingFee: "1,000", totalTenderFee: "2,000" },
+    tenderWorkItemDetails: { tenderTitle: "Babain and Ram Saran Majra ...", workDescription: "Augmentation of W/S Scheme Babain and Ram Saran Majra", preQualDetails: "NA", showTenderValue: "true", tenderValue: "9,47,250", productCategory: "Civil Works", bidValidity: 180, periodOfWork: "60", location: "BABAIN   RAM SARAN MAJRA ", pincode: 136118, preBidMeetingDate: "NA" },
+    tenderCriticalDates: { publishDate: "22-Dec-2026 06:30 PM", bidSubEndDate: "29-Dec-2026 12:00 PM", bidOpeningDate: "29-Dec-2026 12:00 PM" },
+    nitDocuments: [{ id: 1, documentName: "Tendernotice_1.pdf", description: "NITDOC", docSize: 775.0, docCode: "VpJl_l1UZyvi9JU-nNyO-Q" }],
+    workItemDocuments: [{ id: 1, documentType: "BOQ", documentName: "BOQ_647432.xls", description: "BOQDOC", docSize: 300.0, docCode: "8P3kAZR1_xrgbgFNyKGviA", zipDocumentName: "work_647432.zip" }],
+    emdfeeDetails: { emdAmount: "18,945", emdExemptionAllowed: "Yes" },
+  },
+};
+
+test("tender details → buyer, full title, money, dates and documents", () => {
+  const t = nicDetail(hry, detail);
+  assert.equal(t.tender_ref, nicRef("TheyW21SSaWh17V8-BaIQg"));
+  assert.equal(t.authority, "Haryana Government");
+  assert.equal(t.department, "Engineer- in- Chief PHED Panchkula / Kaithal Circle / Kurukshetra PHED");
+  assert.match(t.title, /^Augmentation of W\/S Scheme Babain and Ram Saran Majra \(Ref 202603B3B99F.*2026_HRY_567156_1\)$/);
+  assert.equal(t.value_inr, 947250);
+  assert.equal(t.emd_inr, 18945);
+  assert.equal(t.fee_inr, 2000);
+  assert.equal(t.category, "Civil Works");
+  assert.equal(t.published_on, "2026-12-22");
+  assert.equal(t.prebid_on, null);
+  assert.ok(t.due_at.startsWith("2026-12-29T06:30"));
+  assert.match(t.summary, /Location: BABAIN RAM SARAN MAJRA 136118/);
+  assert.match(t.summary, /EMD exemption allowed: Yes/);
+  assert.equal(t.detail, true);
+  assert.deepEqual(t.docs.map((d) => d.code), ["VpJl_l1UZyvi9JU-nNyO-Q", "8P3kAZR1_xrgbgFNyKGviA"]);
+  assert.equal(t.docs[1].zip, "work_647432.zip");
+  assert.equal(nicDetail(hry, {}), null);
+  assert.equal(nicDetail(hry, { tenderDetails: { id: "x" }, tenderOtherInfo: { tenderWorkItemDetails: { showTenderValue: "false", tenderValue: "5" } } }), null);
+});
+
+test("withDetails: details replace the plain row, failures keep it, known refs are skipped", async () => {
+  const calls = [];
+  const request = { post: async (url, { data }) => {
+    calls.push(data.workItemId);
+    if (data.workItemId === "bad") return { ok: () => false, status: () => 500 };
+    return { ok: () => true, json: async () => ({ ...detail, tenderDetails: { ...detail.tenderDetails, id: data.workItemId } }) };
+  } };
+  const rows = [{ tender_ref: "nic:A", title: "a" }, { tender_ref: "nic:bad", title: "b" }, { tender_ref: "nic:K", title: "k" }];
+  const out = await withDetails(request, hry, rows, { known: new Set(["nic:K"]), pause: 0 });
+  assert.deepEqual(calls, ["A", "bad"]);
+  assert.equal(out[0].detail, true);
+  assert.equal(out[1].title, "b");
+  assert.equal(out[2].title, "k");
 });
