@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 23 Dec 2026 (09:23 IST).
+Last checked: 24 Dec 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -77,6 +77,7 @@ Old item numbers (#) are kept in brackets so earlier messages still make sense.
 | 52 | **Pricing of Dhandha** — set plans and credits against competitors (notes in CLAUDE.md "Competitors"); suggestion: free tier + ~₹999/mo or ₹9,999/yr all-in + credits | Both | Built and working | Built 9 Dec (PR #245: yearly prices, free tier with monthly credits, suite price at Admin → Pricing) — waits for your approval of its database change; then you type the prices |
 
 ## Claude is fixing
+- **24 Dec check:** NIC buyers filled for 19,318 tenders (12,817 yesterday); 6,612 open ones still to fill. NIC 3,183 and GeM 1,294 new tenders in 24 h; 40 new leads; 5 document fetches; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
 - **23 Dec check:** NIC tender details now read free (PR #259): 12,817 NIC tenders show their real buyer, value and EMD (0 yesterday); 10,446 open ones still to fill, about 30 a portal every 20 min. NIC 3,225 and GeM 1,714 new tenders in 24 h; 49 new leads; 2 document fetches; no cron failures. Next: NIC document download (a person types one captcha per download). #242 / #244 / #245 still need your Supabase approval.
 - **22 Dec check:** NIC 3,202 and GeM 2,082 new tenders in 24 h. No captcha session since 16 Dec, so NIC buyer names still show as the portal. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 49 new leads; 3 document fetches; no cron failures.
 - **21 Dec check:** quiet weekend — NIC 293 and GeM 12 new tenders in 24 h; the crawler ran normally (GeM re-read ~1,500 bids each run, none new; NIC lists every 20 min). No captcha session since 16 Dec, so NIC buyer names still show as the portal. #242 / #244 / #245 still wait for your database approval; no IndiaMART key; one GeM service priced. 47 new leads; 2 document fetches; no cron failures.
