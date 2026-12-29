@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 28 Dec 2026 (09:23 IST).
+Last checked: 29 Dec 2026 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -77,6 +77,7 @@ Old item numbers (#) are kept in brackets so earlier messages still make sense.
 | 52 | **Pricing of Dhandha** — set plans and credits against competitors (notes in CLAUDE.md "Competitors"); suggestion: free tier + ~₹999/mo or ₹9,999/yr all-in + credits | Both | Built and working | Built 9 Dec (PR #245: yearly prices, free tier with monthly credits, suite price at Admin → Pricing) — waits for your approval of its database change; then you type the prices |
 
 ## Claude is fixing
+- **29 Dec check:** NIC buyers filled for 29,115 tenders (26,135 yesterday); 4,137 open ones still to fill. NIC 2,777 and GeM 1,952 new tenders in 24 h; 48 new leads; 3 document fetches; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
 - **28 Dec check:** NIC buyers filled for 26,135 tenders; 5,069 open ones still to fill. Quiet Sunday: NIC 194 and GeM 13 new tenders in 24 h (crawler healthy: 1,302 runs, 22,128 rows seen in 12 h); 42 new leads; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
 - **27 Dec check:** NIC buyers filled for 25,937 tenders (24,040 yesterday); 5,088 open ones still to fill. NIC 1,779 and GeM 1,550 new tenders in 24 h; 50 new leads; 1 document fetch; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
 - **26 Dec check:** NIC buyers filled for 24,040 tenders (22,667 yesterday); 5,781 open ones still to fill. NIC 1,363 (Christmas, quieter) and GeM 1,574 new tenders in 24 h; 48 new leads; 2 document fetches; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
