@@ -148,6 +148,12 @@ export function nicDetail(site, json) {
 
 const json = { "content-type": "application/json", accept: "application/json, text/plain, */*" };
 export const isNicRef = (ref) => /^nic:\S+$/.test(String(ref || ""));
+// what to tell the person when the portal no longer knows our saved id for a tender
+export function staleNicMessage(job) {
+  const tid = String(job?.title || job?.tender_title || "").match(/\b\d{4}_[A-Z0-9]+_\d+_\d+\b/)?.[0];
+  return `${job?.portal || "The portal"} has changed its link for this tender, so it cannot be fetched automatically. `
+    + `Open the portal, search for ${tid ? `tender ID ${tid}` : "the tender"}, download the documents and upload them here.`;
+}
 export const nicId = (ref) => String(ref || "").replace(/^nic:/, "");
 // runs in the page: the site's own lists open a tender by setting $commonstore.summaryID and going to
 // #/TenderInfoDetails (its public link #/FrontEndTenderDetailsExternal refuses the ids the lists give, probe 133)

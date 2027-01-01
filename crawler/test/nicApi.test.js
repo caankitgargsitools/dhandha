@@ -119,3 +119,11 @@ test("isNicRef spots new-site refs; openNicDetail uses the site's store and rout
   assert.equal(store.sourcePath, "");
   assert.equal(pushed, "/TenderInfoDetails");
 });
+
+test("staleNicMessage names the portal and NIC's tender id when the title carries it", async () => {
+  const { staleNicMessage } = await import("../src/adapters/nicApi.js");
+  const m = staleNicMessage({ portal: "Punjab e-Procurement", title: "WTP at Dhuri (Ref BID NO.37, 2026_DLG_181878_1)" });
+  assert.match(m, /^Punjab e-Procurement has changed its link/);
+  assert.match(m, /tender ID 2026_DLG_181878_1/);
+  assert.match(staleNicMessage({}), /search for the tender/);
+});
