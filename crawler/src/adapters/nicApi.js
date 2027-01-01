@@ -147,9 +147,16 @@ export function nicDetail(site, json) {
 }
 
 const json = { "content-type": "application/json", accept: "application/json, text/plain, */*" };
-// a tender's public page on the new site: the site checks the id and opens its own #/TenderInfoDetails for it
 export const isNicRef = (ref) => /^nic:\S+$/.test(String(ref || ""));
-export const nicDetailUrl = (site, ref) => `${nicOrigin(site)}/#/FrontEndTenderDetailsExternal?tnid=${encodeURIComponent(String(ref).replace(/^nic:/, ""))}`;
+export const nicId = (ref) => String(ref || "").replace(/^nic:/, "");
+// runs in the page: the site's own lists open a tender by setting $commonstore.summaryID and going to
+// #/TenderInfoDetails (its public link #/FrontEndTenderDetailsExternal refuses the ids the lists give, probe 133)
+export function openNicDetail(id) {
+  const gp = document.querySelector("#app").__vue_app__.config.globalProperties;
+  gp.$commonstore.summaryID = id;
+  gp.$commonstore.sourcePath = "";
+  return gp.$router.push("/TenderInfoDetails").then(() => true);
+}
 
 export async function fetchDetail(request, site, id, { timeout = 20000 } = {}) {
   const r = await request.post(`${nicOrigin(site)}${API}/home/tender-details`, {

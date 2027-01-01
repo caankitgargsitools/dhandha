@@ -104,13 +104,18 @@ test("withDetails: details replace the plain row, failures keep it, known refs a
   assert.equal(out[2].title, "k");
 });
 
-test("nicDetailUrl opens the site's public tender link; isNicRef spots new-site refs", async () => {
-  const { nicDetailUrl, isNicRef } = await import("../src/adapters/nicApi.js");
-  const site = { portal: "Haryana", base: "https://etenders.hry.nic.in/nicgep/app" };
-  assert.equal(nicDetailUrl(site, "nic:2026_HRY_12345_1"), "https://etenders.hry.nic.in/#/FrontEndTenderDetailsExternal?tnid=2026_HRY_12345_1");
-  assert.equal(nicDetailUrl(site, "nic:a b"), "https://etenders.hry.nic.in/#/FrontEndTenderDetailsExternal?tnid=a%20b");
+test("isNicRef spots new-site refs; openNicDetail uses the site's store and router", async () => {
+  const { nicId, isNicRef, openNicDetail } = await import("../src/adapters/nicApi.js");
+  assert.equal(nicId("nic:Js6o_CAVAfL744sIrf3T2g"), "Js6o_CAVAfL744sIrf3T2g");
   assert.ok(isNicRef("nic:999"));
   assert.ok(!isNicRef("2026_HRY_12345_1"));
   assert.ok(!isNicRef("nic:"));
   assert.ok(!isNicRef(null));
+  const store = {}; let pushed = "";
+  globalThis.document = { querySelector: () => ({ __vue_app__: { config: { globalProperties: { $commonstore: store, $router: { push: async (p) => { pushed = p; } } } } } }) };
+  assert.equal(await openNicDetail("abc"), true);
+  delete globalThis.document;
+  assert.equal(store.summaryID, "abc");
+  assert.equal(store.sourcePath, "");
+  assert.equal(pushed, "/TenderInfoDetails");
 });
