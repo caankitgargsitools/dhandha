@@ -12,7 +12,7 @@ import { unzip } from "./unzip.js";
 import { pdfLinks } from "./pdfLinks.js";
 import { readResults, RESULTS_LIST } from "./adapters/gepnicResults.js";
 import { sendAwards, sendTenders } from "./ingest.js";
-import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall, fetchDetail, nicDetailUrl, isNicRef } from "./adapters/nicApi.js";
+import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall, fetchDetail, nicId, openNicDetail, isNicRef } from "./adapters/nicApi.js";
 
 const env = process.env;
 for (const k of ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "INGEST_KEY"]) if (!env[k]) { console.error(`Missing ${k}`); process.exit(1); }
@@ -682,12 +682,20 @@ async function runNicJob(browser, job, site) {
     await update(job, { status: "running", step: "Opening the tender on the portal" });
     const detail = await fetchDetail(page.request, site, job.tender_ref).catch(() => null);
     if (detail) await update(job, { detail: { title: detail.title, authority: detail.authority, docs: detail.docs } });
-    await page.goto(nicDetailUrl(site, job.tender_ref), { timeout: 60000, waitUntil: "domcontentloaded" });
-    await page.waitForURL(/TenderInfoDetails|SessionTimeOut|CommonErrorPage|404/, { timeout: 45000 }).catch(() => {});
-    if (!/TenderInfoDetails/.test(page.url())) {
+    // the site's public link refuses our stored id ("Unauthorized access", probe 133), so open the tender the way
+    // the site's own lists do: put its id in the site's store and go to the detail page
+    await page.goto(`${nicOrigin(site)}/#/`, { timeout: 60000, waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector("#app")?.__vue_app__?.config.globalProperties.$commonstore, null, { timeout: 45000 });
+    await page.evaluate(openNicDetail, nicId(job.tender_ref));
+    await page.waitForURL(/TenderInfoDetails|SessionTimeOut/, { timeout: 30000 }).catch(() => {});
+    const docsPanel = page.locator(".v-expansion-panel-title", { hasText: "Tender Documents" }).first();
+    const opened = /TenderInfoDetails/.test(page.url()) && await docsPanel.waitFor({ state: "visible", timeout: 30000 }).then(() => true, () => false);
+    if (!opened) {
       await update(job, { status: "failed", error: "The portal did not open this tender (it may have closed or been withdrawn). Download the documents from the portal and upload here." });
       return;
     }
+    // the documents sit in a collapsed section
+    await docsPanel.click({ timeout: 10000 }).catch(() => {});
     const zips = page.locator(".zip-download-btn");
     await zips.first().waitFor({ state: "visible", timeout: 30000 }).catch(() => {});
     const count = Math.min(await zips.count(), 4);
