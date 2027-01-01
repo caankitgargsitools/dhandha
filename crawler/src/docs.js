@@ -749,7 +749,12 @@ try {
         }
         if (reqs.length) { await Promise.all(reqs.map((r) => openSession(browser, r).catch((e) => log("session", r.portal, e.message)))); lastSessionCheck = 0; lastPortal = reqs[reqs.length - 1].portal; afterSession = true; continue; }
         const pr = await rpc("probe_claim", { p_runner: RUNNER }).catch(() => null);
-        if (pr) { await runProbe(browser, pr); lastSessionCheck = 0; continue; }
+        // the loop never waits more than 4 minutes on a probe, even if closing a frozen page never returns (probe 128, 1 Jan)
+        if (pr) {
+          const gaveUp = await Promise.race([runProbe(browser, pr).then(() => false), sleep(240000).then(() => true)]);
+          if (gaveUp) { log(`probe ${pr.id}: given up after 4 min`); await rpc("probe_report", { p_id: pr.id, p_result: { error: "The probe page froze; given up after 4 minutes" } }).catch(() => {}); }
+          lastSessionCheck = 0; continue;
+        }
       }
       const between = afterSession;
       afterSession = false;
