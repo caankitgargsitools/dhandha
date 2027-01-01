@@ -538,8 +538,22 @@ async function dropSession(portal) { const s = sessions.get(portal); if (s) { se
 
 // Probe: open one public page (asked for by Dhandha's developer to see a portal from India) and report what is there —
 // status, text, links, form fields and a small screenshot. Nothing is submitted; a captcha is only noted, never touched.
+// one read-only call for a probe: {url (absolute or path on the page's site), method, body}; 15 s cap
+async function probeRequest(page, r) {
+  const url = new URL(r.url, page.url()).href;
+  try {
+    const res = await page.request.fetch(url, { method: r.method || "GET", timeout: 15000,
+      ...(r.body !== undefined ? { data: r.body, headers: { "content-type": "application/json" } } : {}) });
+    const buf = await res.body();
+    return `${res.status()} ${res.headers()["content-type"] || ""} len ${buf.length} ${maskB64(buf.toString("utf8", 0, 2000)).slice(0, 1200)}`;
+  } catch (e) { return `ERR ${e.message.split("\n")[0]}`; }
+}
+const maskB64 = (t) => String(t).replace(/[A-Za-z0-9+/=]{80,}/g, (m) => `<b64 ${m.length}>`);
+
 async function runProbe(browser, pr) {
   const ctx = await browser.newContext({ locale: "en-IN", viewport: { width: 1280, height: 1600 } });
+  // a frozen page must not hold the worker: after 3 minutes the context is closed and the probe reported as failed
+  const cap = setTimeout(() => ctx.close().catch(() => {}), 180000);
   const page = await ctx.newPage();
   const out = {};
   // background data calls (XHR / fetch) the page makes — single-page portals load their tender lists this way
@@ -554,7 +568,7 @@ async function runProbe(browser, pr) {
   try {
     const res = await page.goto(pr.url, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForTimeout(4000);
-    // optional steps: [{click:"Visible text"}, {css:"selector"}, {fill:{css, value}}, {js:"expression"}, {wait:ms}] — read-only browsing, nothing submitted
+    // optional steps: [{click:"Visible text"}, {css:"selector"}, {fill:{css, value}}, {js:"expression"}, {request:{url, method, body}}, {wait:ms}] — read-only browsing, nothing submitted
     for (const a of pr.actions || []) {
       try {
         if (a.click) await page.getByText(a.click, { exact: false }).first().click({ timeout: 10000 });
@@ -563,6 +577,9 @@ async function runProbe(browser, pr) {
         // read-only look inside the page (e.g. the HTML around a link) — the developer's own expression, result kept
         // 30 s cap: a script awaiting a fetch that never answers held the whole worker for an hour (probe 108, 9 Dec)
         else if (a.js) network.push({ step: "js", result: String(await Promise.race([page.evaluate(a.js), new Promise((_, no) => setTimeout(() => no(new Error("script step took over 30 s")), 30000))])).slice(0, 8000) });
+        // a data call made by the worker with the page's cookies, not inside the page: a call the page never finished froze
+        // the whole page (probes 122–124, 22 Dec – 1 Jan). Long base64 runs (pictures) are cut, never read.
+        else if (a.request) network.push({ step: "request", result: await probeRequest(page, a.request) });
         await page.waitForTimeout(a.wait || 3000);
       } catch (e) { network.push({ step: a, error: e.message.split("\n")[0] }); }
     }
@@ -583,6 +600,7 @@ async function runProbe(browser, pr) {
   } catch (e) {
     out.error = e.message.split("\n")[0];
   } finally {
+    clearTimeout(cap);
     await ctx.close().catch(() => {});
   }
   await rpc("probe_report", { p_id: pr.id, p_result: out }).catch((e) => log("probe_report", e.message));
