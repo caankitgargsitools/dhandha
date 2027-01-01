@@ -147,6 +147,10 @@ export function nicDetail(site, json) {
 }
 
 const json = { "content-type": "application/json", accept: "application/json, text/plain, */*" };
+// a tender's public page on the new site: the site checks the id and opens its own #/TenderInfoDetails for it
+export const isNicRef = (ref) => /^nic:\S+$/.test(String(ref || ""));
+export const nicDetailUrl = (site, ref) => `${nicOrigin(site)}/#/FrontEndTenderDetailsExternal?tnid=${encodeURIComponent(String(ref).replace(/^nic:/, ""))}`;
+
 export async function fetchDetail(request, site, id, { timeout = 20000 } = {}) {
   const r = await request.post(`${nicOrigin(site)}${API}/home/tender-details`, {
     data: { workItemId: String(id).replace(/^nic:/, "") }, timeout, headers: { ...json, referer: `${nicOrigin(site)}/` },

@@ -103,3 +103,14 @@ test("withDetails: details replace the plain row, failures keep it, known refs a
   assert.equal(out[1].title, "b");
   assert.equal(out[2].title, "k");
 });
+
+test("nicDetailUrl opens the site's public tender link; isNicRef spots new-site refs", async () => {
+  const { nicDetailUrl, isNicRef } = await import("../src/adapters/nicApi.js");
+  const site = { portal: "Haryana", base: "https://etenders.hry.nic.in/nicgep/app" };
+  assert.equal(nicDetailUrl(site, "nic:2026_HRY_12345_1"), "https://etenders.hry.nic.in/#/FrontEndTenderDetailsExternal?tnid=2026_HRY_12345_1");
+  assert.equal(nicDetailUrl(site, "nic:a b"), "https://etenders.hry.nic.in/#/FrontEndTenderDetailsExternal?tnid=a%20b");
+  assert.ok(isNicRef("nic:999"));
+  assert.ok(!isNicRef("2026_HRY_12345_1"));
+  assert.ok(!isNicRef("nic:"));
+  assert.ok(!isNicRef(null));
+});

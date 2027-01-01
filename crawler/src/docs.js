@@ -12,7 +12,7 @@ import { unzip } from "./unzip.js";
 import { pdfLinks } from "./pdfLinks.js";
 import { readResults, RESULTS_LIST } from "./adapters/gepnicResults.js";
 import { sendAwards, sendTenders } from "./ingest.js";
-import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall } from "./adapters/nicApi.js";
+import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall, fetchDetail, nicDetailUrl, isNicRef } from "./adapters/nicApi.js";
 
 const env = process.env;
 for (const k of ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "INGEST_KEY"]) if (!env[k]) { console.error(`Missing ${k}`); process.exit(1); }
@@ -161,6 +161,15 @@ async function readDetail(page) {
 }
 
 // Click each document link; a captcha on the way goes to the person. Returns [{name, data}].
+// a downloaded file into the list; a zip is opened and its documents kept (nested zips dropped)
+function addFile(files, name, data) {
+  if (!data || data.length > MAX_BYTES) return;
+  if (/\.zip$/i.test(name) || data.subarray(0, 2).toString() === "PK" && !/\.(xlsx|docx)$/i.test(name)) {
+    try { for (const x of unzip(data, { maxBytes: MAX_BYTES })) if (x.data.length <= MAX_BYTES && DOC_RX.test(x.name) && !/\.zip$/i.test(x.name)) files.push({ name: x.name, data: x.data }); return; } catch {}
+  }
+  files.push({ name, data });
+}
+
 async function downloadDocs(page, job) {
   // NIT documents (named links), work item documents (unnamed links; the name is in their table row) and
   // "Download as zip file". The zip holds them all, so it goes first: one captcha for every document.
@@ -176,13 +185,7 @@ async function downloadDocs(page, job) {
   log(`  ${plan.length} document link(s): ${plan.map((l) => l.zip ? "[zip]" : l.name).join(", ")}`);
   const files = [];
   // a zip is opened straight away, so the separate links below can skip what it already held
-  const add = (name, data) => {
-    if (!data || data.length > MAX_BYTES) return;
-    if (/\.zip$/i.test(name) || data.subarray(0, 2).toString() === "PK" && !/\.(xlsx|docx)$/i.test(name)) {
-      try { for (const x of unzip(data, { maxBytes: MAX_BYTES })) if (x.data.length <= MAX_BYTES && DOC_RX.test(x.name) && !/\.zip$/i.test(x.name)) files.push({ name: x.name, data: x.data }); return; } catch {}
-    }
-    files.push({ name, data });
-  };
+  const add = (name, data) => addFile(files, name, data);
   const seen = new Set();
   for (const [n, l] of plan.entries()) {
     if (!l.zip && (seen.has(l.name) || files.some((f) => f.name === l.name))) continue;
@@ -663,10 +666,81 @@ async function runGemJob(browser, job) {
   }
 }
 
+// NIC's new site (1 Jan): the tender opens from its public link (#/FrontEndTenderDetailsExternal?tnid=<id> → the site's
+// own #/TenderInfoDetails); each "Download as zip file" button opens the site's captcha dialog. The picture the page
+// shows goes to a person (captcha desk); their answer is typed into the dialog and "Submit" pressed — the site then
+// posts it and starts the file, caught as a download. The worker never calls the captcha service itself (calling
+// /captcha/generate from outside the page froze the browser, probes 122–128).
+async function runNicJob(browser, job, site) {
+  const sess = await sessionFor(browser, job.portal);
+  const { page } = sess;
+  const files = [];
+  let broken = false;
+  current = job;
+  try {
+    log(`job ${job.id}: ${job.portal} ${job.tender_ref} (new site)`);
+    await update(job, { status: "running", step: "Opening the tender on the portal" });
+    const detail = await fetchDetail(page.request, site, job.tender_ref).catch(() => null);
+    if (detail) await update(job, { detail: { title: detail.title, authority: detail.authority, docs: detail.docs } });
+    await page.goto(nicDetailUrl(site, job.tender_ref), { timeout: 60000, waitUntil: "domcontentloaded" });
+    await page.waitForURL(/TenderInfoDetails|SessionTimeOut|CommonErrorPage|404/, { timeout: 45000 }).catch(() => {});
+    if (!/TenderInfoDetails/.test(page.url())) {
+      await update(job, { status: "failed", error: "The portal did not open this tender (it may have closed or been withdrawn). Download the documents from the portal and upload here." });
+      return;
+    }
+    const zips = page.locator(".zip-download-btn");
+    await zips.first().waitFor({ state: "visible", timeout: 30000 }).catch(() => {});
+    const count = Math.min(await zips.count(), 4);
+    if (!count) { await update(job, { status: "failed", error: "The portal shows no zip download for this tender. Download the documents from the portal and upload here." }); return; }
+    for (let i = 0; i < count; i++) {
+      await update(job, { status: "running", step: count > 1 ? `Downloading documents (zip ${i + 1} of ${count})` : "Downloading all documents (zip)" });
+      let got = null;
+      for (let attempt = 1; attempt <= 3 && !got; attempt++) {
+        const dl = page.waitForEvent("download", { timeout: 60000 }).catch(() => null);
+        if (attempt === 1) await zips.nth(i).click({ timeout: 10000 }).catch(() => {});
+        // the file may come straight away (the portal still trusts this session), else the captcha dialog opens
+        const box = page.locator("input[name=captcha]").last();
+        const first = await Promise.race([dl, box.waitFor({ state: "visible", timeout: 20000 }).then(() => "captcha", () => null)]);
+        if (first && first !== "captcha") { got = first; break; }
+        if (first !== "captcha") break;
+        const answer = await askPerson(page, await captchaPicture(page), jobChannel(job), `${job.portal}: the tender's documents ask for a captcha`, job?.auto ? 2 * 60000 : 9 * 60000, attempt);
+        await box.fill(answer);
+        const submit = page.getByRole("button", { name: /submit/i }).last();
+        if (await submit.count()) await submit.click({ timeout: 10000 }).catch(() => box.press("Enter")); else await box.press("Enter");
+        got = await Promise.race([dl, sleep(25000).then(() => null)]);
+        if (got) job.asked = true;
+      }
+      if (!got) throw new Error("The portal did not give the documents after the captcha");
+      const p = await got.path();
+      const data = p ? await readFile(p) : null;
+      await got.delete().catch(() => {});
+      addFile(files, got.suggestedFilename() || `documents-${i + 1}.zip`, data);
+      // close the dialog if the site left it open, ready for the next section's button
+      await page.keyboard.press("Escape").catch(() => {});
+      await sleep(1500);
+    }
+    if (!files.length) { await update(job, { status: "failed", error: "The portal did not give any documents. Download them from the portal and upload here." }); return; }
+    await update(job, { step: `Handing over ${files.length} document${files.length === 1 ? "" : "s"}` });
+    const list = await upload(job, files.slice(0, MAX_FILES));
+    await update(job, { status: "fetched", step: `Fetched ${list.length} document${list.length === 1 ? "" : "s"}`, files: list });
+    log(`job ${job.id}: fetched ${list.length} (new site)`);
+    if (job.asked) { await event(job.portal, sess.live ? "captcha_again" : "captcha_ok"); sess.live = true; await saveCookies(job.portal, sess); }
+    else if (sess.live) await event(job.portal, "served");
+  } catch (e) {
+    broken = true;
+    log(`job ${job.id} failed: ${e.message}`);
+    await update(job, { status: "failed", error: e.message === "stopped" ? "Stopped." : e.message.split("\n")[0] }).catch(() => {});
+  } finally {
+    current = null;
+    if (broken) await dropSession(job.portal); else if (sessions.get(job.portal)) sessions.get(job.portal).last = Date.now();
+  }
+}
+
 async function runJob(browser, job) {
   if (/^gem$/i.test(job.portal)) return runGemJob(browser, job);
   const site = GEPNIC.find((s) => s.portal === job.portal);
   if (!site || site.skip) { await update(job, { status: "failed", error: `Fetching documents from ${job.portal} is not supported yet. Download them from the portal and upload here.` }); return; }
+  if (isNicRef(job.tender_ref) && env.NIC_OLD !== "1") return runNicJob(browser, job, site);
   const sess = await sessionFor(browser, job.portal);
   const { page } = sess;
   let broken = false;
