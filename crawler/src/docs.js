@@ -12,7 +12,7 @@ import { unzip } from "./unzip.js";
 import { pdfLinks } from "./pdfLinks.js";
 import { readResults, RESULTS_LIST } from "./adapters/gepnicResults.js";
 import { sendAwards, sendTenders } from "./ingest.js";
-import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall, fetchDetail, nicId, openNicDetail, isNicRef } from "./adapters/nicApi.js";
+import { nicOrigin, nicTender, tenderObjects, orgObjects, crawlNicLatest, isListCall, fetchDetail, nicId, openNicDetail, isNicRef, staleNicMessage } from "./adapters/nicApi.js";
 
 const env = process.env;
 for (const k of ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "INGEST_KEY"]) if (!env[k]) { console.error(`Missing ${k}`); process.exit(1); }
@@ -680,8 +680,13 @@ async function runNicJob(browser, job, site) {
   try {
     log(`job ${job.id}: ${job.portal} ${job.tender_ref} (new site)`);
     await update(job, { status: "running", step: "Opening the tender on the portal" });
-    const detail = await fetchDetail(page.request, site, job.tender_ref).catch(() => null);
-    if (detail) await update(job, { detail: { title: detail.title, authority: detail.authority, docs: detail.docs } });
+    const detail = await fetchDetail(page.request, site, job.tender_ref).catch((e) => ({ error: e.message }));
+    if (detail?.error && /\b500\b/.test(detail.error)) {
+      // some portals (Punjab, MP, …) give a tender a new id after a day or two; the old one answers 500 (probes 141–142)
+      await update(job, { status: "failed", error: staleNicMessage(job) });
+      return;
+    }
+    if (detail && !detail.error) await update(job, { detail: { title: detail.title, authority: detail.authority, docs: detail.docs } });
     // the site's public link refuses our stored id ("Unauthorized access", probe 133), so open the tender the way
     // the site's own lists do: put its id in the site's store and go to the detail page
     await page.goto(`${nicOrigin(site)}/#/`, { timeout: 60000, waitUntil: "domcontentloaded" });
