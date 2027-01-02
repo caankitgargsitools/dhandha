@@ -2,7 +2,7 @@
 
 Checked and sent to the owner every morning (09:23 IST) by the Dhandha development session. Items move to
 "Done" when the session can see them done (database, GitHub, live checks) or the owner says so.
-Last checked: 1 Jan 2027 (09:23 IST).
+Last checked: 2 Jan 2027 (09:23 IST).
 
 ## The queue — one by one, in this order
 
@@ -77,6 +77,7 @@ Old item numbers (#) are kept in brackets so earlier messages still make sense.
 | 52 | **Pricing of Dhandha** — set plans and credits against competitors (notes in CLAUDE.md "Competitors"); suggestion: free tier + ~₹999/mo or ₹9,999/yr all-in + credits | Both | Built and working | Built 9 Dec (PR #245: yearly prices, free tier with monthly credits, suite price at Admin → Pricing) — waits for your approval of its database change; then you type the prices |
 
 ## Claude is fixing
+- **2 Jan check:** NIC buyers filled for 40,956 tenders (38,386 yesterday); 2,441 open ones still to fill. NIC 2,567 and GeM 1,785 new tenders in 24 h; 49 new leads; 3 GeM document fetches; no cron failures. NIC document download built and live (PRs #272–#274): in yesterday's 15:07 batch 6 portals (Arunachal, CPPP, Haryana, J&K, Maharashtra, Tripura) reached the captcha, but nobody typed it in time; Punjab, MP, Tamil Nadu, Uttarakhand and Kerala give tenders new ids after 1–2 days, so those fetches now stop with a clear message (re-finding the tender needs the portal's captcha search). No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: a person at the captcha desk for the 10:07 batch, then re-finding tenders under new ids.
 - **1 Jan check:** NIC buyers filled for 38,386 tenders (35,327 yesterday); 2,598 open ones still to fill. NIC 3,053 and GeM 1,644 new tenders in 24 h; 48 new leads; 10 document fetches; no cron failures. No captcha session since 16 Dec. NIC document download: probe 123 (captcha picture shape) was cut off by the worker restart; re-sent as probes 124 / 125. #242 / #244 / #245 still need your Supabase approval.
 - **31 Dec check:** NIC buyers filled for 35,327 tenders (32,277 yesterday); 3,022 open ones still to fill. NIC 3,037 and GeM 1,302 new tenders in 24 h; 50 new leads; 1 document fetch; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
 - **30 Dec check:** NIC buyers filled for 32,277 tenders (29,115 yesterday); 3,473 open ones still to fill. NIC 3,091 and GeM 1,510 new tenders in 24 h; 48 new leads; 4 document fetches; no cron failures. No captcha session since 16 Dec. #242 / #244 / #245 still need your Supabase approval. Next: NIC document download.
